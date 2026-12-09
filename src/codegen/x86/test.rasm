@@ -1,0 +1,7 @@
+fn:
+	aload 1
+	$1 = umul $, 5
+	aload 0
+	add $, $
+	rstore $0
+	return 2
