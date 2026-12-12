@@ -4,8 +4,60 @@ INCLUDE "../identifierPool.rl"
 ::rlc::tok
 {
 
-	ENUM TokenType
+	ENUM Type
 	{
+	*	EOF,
+
+		identifier,
+		number_literal,
+		raw_literal_1,
+		raw_literal_2,
+		raw_literal_4,
+		raw_literal_8,
+		string_tick,
+		string_quote,
+		string_apostrophe,
+		string_backtick,
+
+	// ENUM Punctuation
+		doubleQuestionMark,
+		doubleColonEqual,
+		doubleColon,
+		colonEqual,
+		colon,
+		at,
+		tripleDot,
+		comma,
+		semicolon,
+
+		bracketOpen,
+		bracketClose,
+		braceOpen,
+		braceClose,
+		parentheseOpen,
+		parentheseClose,
+
+		dollar,
+		hash,
+
+	// ENUM FlowControlKeyword
+		break := KEYWORDS_START,
+		catch,
+		continue,
+		default,
+		die,
+		do,
+		else,
+		equal,
+		finally,
+		for,
+		if,
+		return,
+		switch,
+		throw,
+		try,
+		while,
+
 	//  ENUM AuxKeyword
 		assert,
 		bare,
@@ -33,27 +85,6 @@ INCLUDE "../identifierPool.rl"
 		member,
 		owned,
 
-	// ENUM Punctuation
-		doubleQuestionMark,
-		doubleColonEqual,
-		doubleColon,
-		colonEqual,
-		colon,
-		at,
-		tripleDot,
-		comma,
-		semicolon,
-
-		bracketOpen,
-		bracketClose,
-		braceOpen,
-		braceClose,
-		parentheseOpen,
-		parentheseClose,
-
-		dollar,
-		hash,
-
 	// parser::Class::DeclMode depends on the relative ordering of this.
 	// parser::FunctionFinality depends on the relative ordering of this.
 	// ENUM DeclarationKeyword
@@ -74,24 +105,6 @@ INCLUDE "../identifierPool.rl"
 		union,
 		virtual,
 
-	// ENUM FlowControlKeyword
-		break,
-		catch,
-		continue,
-		default,
-		die,
-		do,
-		else,
-		equal,
-		finally,
-		for,
-		if,
-		return,
-		switch,
-		throw,
-		try,
-		while,
-
 	// ENUM BuiltinType
 		bool,
 		char,
@@ -108,6 +121,44 @@ INCLUDE "../identifierPool.rl"
 		uint,
 		um,
 		int,
+
+	// ENUM IntrinsicOperatorKeyword
+		first0bit,
+		last0bit,
+		first1bit,
+		last1bit,
+		bswap,
+		popcnt,
+		longmul,
+		longshl, // TODO: need a special operation for this that either uses the SHLD instruction if it is fast, or uses a sequence of instructions that emulates this behaviour. Note that 0-shifts have to be handled with branchless logic, or be guaranteed not to happen, as (a << 0) | (b >> 64) just turns to a | b due to the &63 shift mask. so we would need maybe: shift ?? (a << shift | b >> 64-shift) : a.
+		longshr,
+		prefetch_read,
+		prefetch_write,
+		prefetch_data,
+		prefetch_code,
+		code_changed,
+		copy_rtti,
+
+		// some special operations
+		// saturating addition
+		// It would be nicer for the implementation if we could replace them by multi-token sequences, such as: SAT_ADD U8. Then we would have far fewer tokens here. We might even split it up into SAT ADD U8, and SAT SUB U8, etc.. Though then we have more work in the expression parser phase, probably?
+		sat_add_u1,
+		sat_add_u2,
+		sat_add_u4,
+		sat_add_u8,
+		sat_add_s1,
+		sat_add_s2,
+		sat_add_s4,
+		sat_add_s8,
+
+		sat_sub_u1,
+		sat_sub_u2,
+		sat_sub_u4,
+		sat_sub_u8,
+		sat_sub_s1,
+		sat_sub_s2,
+		sat_sub_s4,
+		sat_sub_s8 := KEYWORDS_LAST,
 
 	// ENUM PrefixOperator
 		minusColon,
@@ -155,44 +206,6 @@ INCLUDE "../identifierPool.rl"
 		lessGreater,
 		less,
 
-	// ENUM IntrinsicOperatorKeyword
-		first0bit,
-		last0bit,
-		first1bit,
-		last1bit,
-		bswap,
-		popcnt,
-		longmul,
-		longshl, // TODO: need a special operation for this that either uses the SHLD instruction if it is fast, or uses a sequence of instructions that emulates this behaviour. Note that 0-shifts have to be handled with branchless logic, or be guaranteed not to happen, as (a << 0) | (b >> 64) just turns to a | b due to the &63 shift mask. so we would need maybe: shift ?? (a << shift | b >> 64-shift) : a.
-		longshr,
-		prefetch_read,
-		prefetch_write,
-		prefetch_data,
-		prefetch_code,
-		code_changed,
-		copy_rtti,
-
-		// some special operations
-		// saturating addition
-		// It would be nicer for the implementation if we could replace them by multi-token sequences, such as: SAT_ADD U8. Then we would have far fewer tokens here. We might even split it up into SAT ADD U8, and SAT SUB U8, etc.. Though then we have more work in the expression parser phase, probably?
-		sat_add_u1,
-		sat_add_u2,
-		sat_add_u4,
-		sat_add_u8,
-		sat_add_s1,
-		sat_add_s2,
-		sat_add_s4,
-		sat_add_s8,
-
-		sat_sub_u1,
-		sat_sub_u2,
-		sat_sub_u4,
-		sat_sub_u8,
-		sat_sub_s1,
-		sat_sub_s2,
-		sat_sub_s4,
-		sat_sub_s8,
-
 	// ENUM AssignmentOperator
 		plusEqual,
 		minusEqual,
@@ -209,7 +222,224 @@ INCLUDE "../identifierPool.rl"
 		tripleGreaterEqual,
 		doubleGreaterEqual
 	}
-	TokenStringPayload { Start: U4; Length: U4; }
+
+	k_token_class_table: TokenClass[TABLE tok::Type]#(
+		:EOF: :EOF,
+
+		:identifier: :Identifier,
+		:number_literal: :Number,
+		:raw_literal_1:  :Number,
+		:raw_literal_2:  :Number,
+		:raw_literal_4:  :Number,
+		:raw_literal_8:  :Number,
+		:string_tick:       :String,
+		:string_quote:      :String,
+		:string_apostrophe: :String,
+		:string_backtick:   :String,
+
+		// ENUM Punctuation
+		:doubleQuestionMark: :Punctuation,
+		:doubleColonEqual:   :Punctuation,
+		:doubleColon:        :Punctuation,
+		:colonEqual:         :Punctuation,
+		:colon:              :Punctuation,
+		:at:                 :Punctuation,
+		:tripleDot:          :Punctuation,
+		:comma:              :Punctuation,
+		:semicolon:          :Punctuation,
+
+		:bracketOpen:        :Punctuation,
+		:bracketClose:       :Punctuation,
+		:braceOpen:          :Punctuation,
+		:braceClose:         :Punctuation,
+		:parentheseOpen:     :Punctuation,
+		:parentheseClose:    :Punctuation,
+
+		:dollar:             :Punctuation,
+		:hash:               :Punctuation,
+
+		// ENUM FlowControlKeyword
+		:break:    :FlowControl,
+		:catch:    :FlowControl,
+		:continue: :FlowControl,
+		:default:  :FlowControl,
+		:die:      :FlowControl,
+		:do:       :FlowControl,
+		:else:     :FlowControl,
+		:equal:    :FlowControl,
+		:finally:  :FlowControl,
+		:for:      :FlowControl,
+		:if:       :FlowControl,
+		:return:   :FlowControl,
+		:switch:   :FlowControl,
+		:throw:    :FlowControl,
+		:try:      :FlowControl,
+		:while:    :FlowControl,
+
+		//  ENUM AuxKeyword
+		:assert:     :AuxKeyword,
+		:bare:       :AuxKeyword,
+		:false:      :AuxKeyword,
+		:include:    :AuxKeyword,
+		:inline:     :AuxKeyword,
+		:noinit:     :AuxKeyword,
+		:null:       :AuxKeyword,
+		:number:     :AuxKeyword,
+		:sizeof:     :AuxKeyword,
+		:this:       :AuxKeyword,
+		:true:       :AuxKeyword,
+		:type:       :AuxKeyword,
+		:visit:      :AuxKeyword,
+		:void:       :AuxKeyword,
+		:and:        :AuxKeyword,
+		:or:         :AuxKeyword,
+		:stackframe: :AuxKeyword,
+
+		// ENUM RegionKeyword
+		:unknown: :Region,
+		:local:   :Region,
+		:global:  :Region,
+		:arg:     :Region,
+		:member:  :Region,
+		:owned:   :Region,
+
+		// parser::Class::DeclMode depends on the relative ordering of this.
+		// parser::FunctionFinality depends on the relative ordering of this.
+		// ENUM DeclarationKeyword
+		:abstract:   :Declaration,
+		:destructor: :Declaration,
+		:enum:       :Declaration,
+		:extern:     :Declaration,
+		:export:     :Declaration,
+		:final:      :Declaration,
+		:mask:       :Declaration,
+		:override:   :Declaration,
+		:private:    :Declaration,
+		:protected:  :Declaration,
+		:public:     :Declaration,
+		:static:     :Declaration,
+		:tagged:     :Declaration,
+		:test:       :Declaration,
+		:union:      :Declaration,
+		:virtual:    :Declaration,
+
+		// ENUM BuiltinType
+		:bool:  :BuiltinType,
+		:char:  :BuiltinType,
+		:s1:    :BuiltinType,
+		:s2:    :BuiltinType,
+		:s4:    :BuiltinType,
+		:s8:    :BuiltinType,
+		:sm:    :BuiltinType,
+		:u1:    :BuiltinType,
+		:u2:    :BuiltinType,
+		:u4:    :BuiltinType,
+		:u8:    :BuiltinType,
+		:uchar: :BuiltinType,
+		:uint:  :BuiltinType,
+		:um:    :BuiltinType,
+		:int:   :BuiltinType,
+
+		// ENUM IntrinsicOperatorKeyword
+		:first0bit:      :IntrinsicOp,
+		:last0bit:       :IntrinsicOp,
+		:first1bit:      :IntrinsicOp,
+		:last1bit:       :IntrinsicOp,
+		:bswap:          :IntrinsicOp,
+		:popcnt:         :IntrinsicOp,
+		:longmul:        :IntrinsicOp,
+		:longshl:        :IntrinsicOp, // TODO: need a special operation for this that either uses the SHLD instruction if it is fast, or uses a sequence of instructions that emulates this behaviour. Note that 0-shifts have to be handled with branchless logic, or be guaranteed not to happen, as (a << 0) | (b >> 64) just turns to a | b due to the &63 shift mask. so we would need maybe: shift ?? (a << shift | b >> 64-shift) : a.
+		:longshr:        :IntrinsicOp,
+		:prefetch_read:  :IntrinsicOp,
+		:prefetch_write: :IntrinsicOp,
+		:prefetch_data:  :IntrinsicOp,
+		:prefetch_code:  :IntrinsicOp,
+		:code_changed:   :IntrinsicOp,
+		:copy_rtti:      :IntrinsicOp,
+
+		// some special operations
+		// saturating addition
+		// It would be nicer for the implementation if we could replace them by multi-token sequences, such as: SAT_ADD U8. Then we would have far fewer tokens here. We might even split it up into SAT ADD U8, and SAT SUB U8, etc.. Though then we have more work in the expression parser phase, probably?
+		:sat_add_u1:     :IntrinsicOp,
+		:sat_add_u2:     :IntrinsicOp,
+		:sat_add_u4:     :IntrinsicOp,
+		:sat_add_u8:     :IntrinsicOp,
+		:sat_add_s1:     :IntrinsicOp,
+		:sat_add_s2:     :IntrinsicOp,
+		:sat_add_s4:     :IntrinsicOp,
+		:sat_add_s8:     :IntrinsicOp,
+
+		:sat_sub_u1:     :IntrinsicOp,
+		:sat_sub_u2:     :IntrinsicOp,
+		:sat_sub_u4:     :IntrinsicOp,
+		:sat_sub_u8:     :IntrinsicOp,
+		:sat_sub_s1:     :IntrinsicOp,
+		:sat_sub_s2:     :IntrinsicOp,
+		:sat_sub_s4:     :IntrinsicOp,
+		:sat_sub_s8:     :IntrinsicOp,
+
+		// ENUM PrefixOperator
+		:minusColon:           :PrefixOp,
+		:backslash:            :PrefixOp,
+		:exclamationMarkColon: :PrefixOp,
+		:tildeColon:           :PrefixOp,
+		:tilde:                :PrefixOp,
+		:tripleAmp:            :PrefixOp,
+		:doubleHash:           :PrefixOp,
+
+		// ENUM PostfixOperator
+		:questionMark: :PostfixOp,
+
+		// ENUM PrefixOrPostfixOperator
+		:exclamationMark: :PrefixOrPostfixOp,
+		:doublePlus:      :PrefixOrPostfixOp,
+		:doubleMinus:     :PrefixOrPostfixOp,
+
+		// ENUM PrefixOrBinaryOperator
+		:asterisk:  :PrefixOrBinaryOp,
+		:pipe:      :PrefixOrBinaryOp,
+		:plus:      :PrefixOrBinaryOp,
+		:minus:     :PrefixOrBinaryOp,
+		:doubleAmp: :PrefixOrBinaryOp,
+		:amp:       :PrefixOrBinaryOp,
+
+		// ENUM BinaryOperator
+		:forwardSlash:         :BinaryOp,
+		:percent:              :BinaryOp,
+		:doublePipe:           :BinaryOp,
+		:circumflex:           :BinaryOp,
+		:exclamationMarkEqual: :BinaryOp,
+		:dotAsterisk:          :BinaryOp,
+		:dot:                  :BinaryOp,
+		:tripleGreater:        :BinaryOp,
+		:doubleGreater:        :BinaryOp,
+		:minusGreaterAsterisk: :BinaryOp,
+		:minusGreater:         :BinaryOp,
+		:doubleEqual:          :BinaryOp,
+		:greaterEqual:         :BinaryOp,
+		:greater:              :BinaryOp,
+		:tripleLess:           :BinaryOp,
+		:doubleLess:           :BinaryOp,
+		:lessEqual:            :BinaryOp,
+		:lessGreater:          :BinaryOp,
+		:less:                 :BinaryOp,
+
+		// ENUM AssignmentOperator
+		:plusEqual:          :AssignmentOp,
+		:minusEqual:         :AssignmentOp,
+		:asteriskEqual:      :AssignmentOp,
+		:forwardSlashEqual:  :AssignmentOp,
+		:percentEqual:       :AssignmentOp,
+		:circumflexEqual:    :AssignmentOp,
+		:doubleAmpEqual:     :AssignmentOp,
+		:ampEqual:           :AssignmentOp,
+		:doublePipeEqual:    :AssignmentOp,
+		:pipeEqual:          :AssignmentOp,
+		:tripleLessEqual:    :AssignmentOp,
+		:doubleLessEqual:    :AssignmentOp,
+		:tripleGreaterEqual: :AssignmentOp,
+		:doubleGreaterEqual: :AssignmentOp
+	);
 
 	// We want to reduce the number of entries in this enum and outsource them into smaller, contextually related token enums, so that we get smaller lookup tables.
 	// And especially tokens that often behave interchangeably should be grouped into the same group. That way, we can group them together better in one generic behaviour descriptor.
@@ -230,25 +460,35 @@ INCLUDE "../identifierPool.rl"
 		RawLiteral_8
 	}
 
-	// Keep this at or below 16 variants, so that we can store two token types in one byte, for doubled cache efficiency.
-	UNION Type {
-	*	EOF: U2; // Simplifies parser. Also pads the structure size.
-	?	Identifier: rlc::Identifier;
-	?	Number: NumberType;
-	?	String: StringType;
-	?	AuxKeyword: tok::AuxKeyword;
-	?	Region: tok::RegionKeyword;
-	?	FlowControl: FlowControlKeyword;
-	?	BuiltinType: tok::BuiltinType;
-	?	IntrinsicOp: IntrinsicOperatorKeyword;
-	?	Declaration: DeclarationKeyword;
-	?	AssignmentOp: AssignmentOperator;
-	?	BinaryOp: BinaryOperator;
-	?	PrefixOp: PrefixOperator;
-	?	PrefixOrPostfixOp: PrefixOrPostfixOperator;
-	?	PrefixOrBinaryOp: PrefixOrBinaryOperator;
-	?	PostfixOp: PostfixOperator;
-	?	Punctuation: tok::Punctuation;
+	ENUM TokenClass {
+		EOF,
+		Identifier,
+		Number,
+		String,
+		Punctuation,
+		FlowControl,
+		AuxKeyword,
+		Region,
+		Declaration,
+		BuiltinType,
+		IntrinsicOp,
+		PrefixOp,
+		PostfixOp,
+		PrefixOrPostfixOp,
+		PrefixOrBinaryOp,
+		BinaryOp,
+		AssignmentOp
+	}
+
+
+	IdPayload {
+		Global: rlc::Identifier;
+		FileLocal: rlc::FileLocalIdentifier;
+	}
+
+	UNION Payload {
+		Identifier: IdPayload;
+		ExtPayload: U4;
 	}
 
 	NameOfEnum {
@@ -263,33 +503,26 @@ INCLUDE "../identifierPool.rl"
 			}
 		}
 	}
-	name(type: TAGGED Type #&) CHAR#[#]
+	name(type: Type #&) CHAR#[#]
 	{
-		SWITCH(type.(0))
-		{
-		:EOF: = "EOF";
-		:Identifier: = "Identifier";
-		DEFAULT: = std::str::c(<NameOfEnum>() VISIT>>(type).Name);
-		}
+		= std::str::enum(type);
 	}
 
-	IdPayload {
-		FileLocal: rlc::FileLocalIdentifier;
-	}
+	StringPayload { Start: U4; Length: U4; }
 
-	UNION Payload {
+	UNION ExtendedPayload {
 		Number: U8;
-		Identifier: IdPayload;
-		String: TokenStringPayload;
+		String: StringPayload;
 	}
 
 	Token
 	{
-		Type: ENUM tok::Type;
-		SType: tok::Type;
+		Type: tok::Type;
+		Payload: tok::Payload;
 		Length: src::Size;
 		Position: src::Position;
-		Payload: tok::Payload;
+		hasExtPayload: BOOL;
+		ExtPayload: tok::ExtendedPayload;
 
 		# at() WHERE -- := Position.at();
 		# contents() CHAR#[#] :=

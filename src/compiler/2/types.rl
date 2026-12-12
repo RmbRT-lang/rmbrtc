@@ -134,7 +134,7 @@ INCLUDE "../../parser/ids.rl"
 		MakeThisType: BOOL; // Whether it is nodecay
 		ExpandTemplateTypes: U2; // Idx of template pack, expand it. (Args...)
 
-		MakeBuiltinType: tok::BuiltinType;
+		MakeBuiltinType: :BuiltinType;
 
 		// look up in parent.
 		LookChildType: Identifier;

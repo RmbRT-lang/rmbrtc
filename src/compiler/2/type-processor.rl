@@ -4,7 +4,7 @@ INCLUDE "types.rl"
 	// Something that a bytecode operation is performed on. We want to batch processing based on value type and operation. Also, if we batch based on that, we also do not need to store the value tag.
 	// TODO: How do we unify this with values and code generation?
 	UNION InterpreterState { // IMPORTANT: keep below 32 entries.
-		BuiltinType: tok::BuiltinType; // U1 etc.
+		BuiltinType: :BuiltinType; // U1 etc.
 		Void;
 		Null;
 		This;
@@ -54,7 +54,7 @@ INCLUDE "types.rl"
 		MakeThisType: BOOL; // Whether it is nodecay
 		ExpandTemplateTypes: U2; // Idx of template pack, expand it. (Args...)
 
-		MakeBuiltinType: tok::BuiltinType;
+		MakeBuiltinType: :BuiltinType;
 
 		TypeInstance: U2; // Instance ID of a template type.
 

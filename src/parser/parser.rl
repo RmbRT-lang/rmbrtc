@@ -4,14 +4,19 @@ INCLUDE "../tokeniser/tokeniser.rl"
 {
 	Parser
 	{
-		Hot: tok::TokenHot[];
+		// TODO: we mostly only really want the payload for numbers and identifiers, but we do not want it when skipping over stuff in the pre-parser. Almost every other token is either an identifier or number, with the rest being punctuation. So we could get a 50% compression by only emitting a payload for non-punctuation tokens, at the cost of needing an accelerator structure (~2 bits per token): {Start: U4; Bits: U4;}[], with Start denoting the starting index, and Bits being a bitmask of the tokens that have a payload, in a group of 32 tokens. To get the payload index, check Chunk[i/32].Start + POPCNT (Chunk[i/32].Bits & FLAG(i&31)-1). The only change in critical path here is actually the POPCNT and addition, so it should be only a few cycles of difference. We could also get down to 1.5 bits overhead per token by using U8, and having one chunk cover 64 tokens instead of 32.
+		// Although we then have indirection, rather than directly accessing the data, it should not cause too many problems, as that should not be a critical path, and can execute while we stall on something else. So the savings in memory bandwidth from that would be 3.25:5, or 35% saved. Could be worth it, maybe, but also adds other latencies and code size. But especially during the preparse, it would massively reduce the token footprint to mostly just 1 byte, with the occasional lookup for an identifier.
+		Type: tok::Type[]; // hot iterator
+
 		Token: U4;
-		Payloads: tok::Payload[];
-		Positions: tok::Position[];
+		Payloads: tok::Payload[]; // [Token]
+		Positions: tok::Position[]; // [Token]
+
+		ExtPayloads: tok::ExtendedPayload[#];
 		File: src::File;
 
 		{tokens: tok::FileTokenView #&, file: src::File}:
-			Hot := tokens.Hots![],
+			Type := tokens.Types![],
 			Payloads := tokens.Payloads![],
 			Positions := tokens.Positions![],
 			File := file,
@@ -20,100 +25,69 @@ INCLUDE "../tokeniser/tokeniser.rl"
 		# progress() U4 -- := Token;
 		# eof() BOOL -- := type() == :EOF;
 
-		# match_p(i: U1, type: ENUM tok::Type) BOOL --
-			:= Hot[i].Type == type;
-		# match_s(i: U1, type: TAGGED tok::Type) BOOL --
-			:= (Hot[i].Type      == type.(0))
-			&& (Hot[i].SType.EOF == type.(1).EOF);
+		# match(i: U1, type: tok::Type) BOOL --
+			:= Type[i] == type;
+		# match_class(i: U1, type: tok::TokenClass) BOOL --
+			:= tok::k_token_class_table[Type[i]] == type;			
+		# match_2(t1: tok::Type, t2: tok::Type) BOOL --
+			:= match(0, t1) && match(1, t2);
 
-		expect_p(type: ENUM tok::Type) tok::Type --
+
+		expect(type: tok::Type) tok::Payload --
 		{
-			IF:!(stype ::= consume_p(type))
-				THIS.fail("expected ", std::str::enum(type));
-
-			= *stype;
-		}
-		payload_expect_p(type: ENUM tok::Type) tok::Payload --
-		{
-			IF:!(payload ::= payload_consume_p(type))
-				THIS.fail("expected ", std::str::enum(type));
-
-			= *payload;
-		}
-		expect_s(type: TAGGED tok::Type) tok::Payload --
-		{
-			IF:!(payload ::= payload_consume_s(type))
-				THIS.fail("expected ", tok::name(type));
-
-			= *payload;
+			p ::= payload();
+			IF!(consume(type)) THIS.fail("expected ", std::str::enum(type));
+			= p;
 		}
 
-		consume_p(type: ENUM tok::Type) tok::Type * --
+		payload_consume(type: tok::Type) tok::Payload * --
 		{
-			match ::= match_p(0, type);
-			ret ::= &Hot->SType;
-			ret := match ?? ret : NULL;
-			Hot += match;
-			Token += match;
-			= ret;
-		}
-
-		last_payload(type: ENUM tok::Type) tok::Payload -- := Payloads[Token-1];
-
-		payload_consume_p(type: ENUM tok::Type) tok::Payload * --
-		{
-			match ::= match_p(0, type);
+			matches ::= match(0, type);
 			ret ::= &Payloads[Token];
-			ret := match ?? ret : NULL;
-			Hot += match;
-			Token += match;
+			ret := matches ?? ret : NULL;
+			Type += matches;
+			Token += matches;
 			= ret;
 		}
 
-		payload_consume_s(type: TAGGED tok::Type) tok::Payload * --
-		{
-			match ::= match_s(0, type);
-			ret ::= &Payloads[Token];
-			ret := match ?? ret : NULL;
-			Hot += match;
-			Token += match;
-			= ret;
-		}
+		last_payload() tok::Payload -- := Payloads[Token-1];
 
-		pos_consume_s(type: TAGGED tok::Type) src::Position * --
+		ext_payload(i: U4) tok::ExtendedPayload -- := ExtPayloads[i];
+
+		pos_consume(type: tok::Type) src::Position * --
 		{
-			match ::= match_s(0, type);
+			matches ::= match(0, type);
 			ret ::= &Positions[Token].Pos;
-			ret := match ?? ret : NULL;
-			Hot += match;
-			Token += match;
+			ret := matches ?? ret : NULL;
+			Type += matches;
+			Token += matches;
 			= ret;
 		}
 
-		consume_s(type: TAGGED tok::Type) BOOL --
+		consume(type: tok::Type) BOOL --
 		{
-			match ::= match_s(0, type);
-			Hot += match;
-			Token += match;
-			= match;
+			matches ::= match(0, type);
+			Type += matches;
+			Token += matches;
+			= matches;
 		}
-		consume_ss(t0: TAGGED tok::Type, t1: TAGGED tok::Type) BOOL --
+		consume_2(t0: tok::Type, t1: tok::Type) BOOL --
 		{
-			match ::= match_ss(t0, t1);
-			Hot += match * 2;
+			match ::= match_2(t0, t1);
+			Type += match * 2;
 			Token += match * 2;
 			= match;
 		}
 
 		skip_braces() VOID --
 		{
-			IF(!match_s(0, :Punctuation(:braceOpen)))
+			IF(!match(0, :braceOpen))
 				fail("Expected braces");
 			skip_nesting();
 		}
 		skip_parentheses() VOID --
 		{
-			IF(!match_s(0, :Punctuation(:parentheseOpen)))
+			IF(!match(0, :parentheseOpen))
 				fail("Expected parentheses");
 			skip_nesting();
 		}
@@ -122,47 +96,40 @@ INCLUDE "../tokeniser/tokeniser.rl"
 			skip_nesting_until_after_mask(~0);
 		}
 
-		skip_nesting_until_after_mask(delim_mask: U4) tok::Punctuation
+		skip_nesting_until_after_mask(delim_mask: U4) tok::Type
 		{
-			open_mask: U4 := 0;
-			open_mask |= <U4>(1) << <U1>(tok::Punctuation::parentheseOpen);
-			open_mask |= <U4>(1) << <U1>(tok::Punctuation::braceOpen);
-			open_mask |= <U4>(1) << <U1>(tok::Punctuation::bracketOpen);
+			open_mask  ::= tok::Type::FLAGS(:parentheseOpen,  :braceOpen,  :bracketOpen);
+			close_mask ::= tok::Type::FLAGS(:parentheseClose, :braceClose, :bracketClose);
 
-			close_mask: U4 := 0;
-			close_mask |= <U4>(1) << <U1>(tok::Punctuation::parentheseClose);
-			close_mask |= <U4>(1) << <U1>(tok::Punctuation::braceClose);
-			close_mask |= <U4>(1) << <U1>(tok::Punctuation::bracketClose);
-
-			ASSERT(###tok::Punctuation < 32);
-
-			IF((close_mask >> <U1>(stype().Punctuation)) & (type() == :Punctuation))
+			IF((close_mask >> U4 type()) & (U4 type() < 64))
 				fail("expected nesting to be opened here.");
 
 			start ::= progress();
 
-			PREFETCH_READ &Hot[1*(CACHELINE / SIZEOF(tok::TokenHot))];
-			PREFETCH_READ &Hot[2*(CACHELINE / SIZEOF(tok::TokenHot))];
-			PREFETCH_READ &Hot[3*(CACHELINE / SIZEOF(tok::TokenHot))];
+			PREFETCH_READ (<RAW*>(&Type[0]) + CACHELINE);
+			PREFETCH_READ (<RAW*>(&Type[0]) + 2*CACHELINE);
+			PREFETCH_READ (<RAW*>(&Type[0]) + 3*CACHELINE);
 
 			nesting ::= 0;
 			WHILE(type() != :EOF)
 			{
-				isPunct ::= (type() == :Punctuation);
-				t: U1 := <U1>(stype().Punctuation);
+				t ::= U4 type();
+				isPunct ::= t < 64;
 				next();
-				nest_diff ::= ((open_mask >> t) & isPunct) - ((close_mask >> t) & isPunct);
-				nesting += nest_diff;
+				isOpen ::= ((open_mask>>t) & isPunct);
+				isClose ::= ((close_mask>>t) & isPunct);
+				nesting += isOpen - isClose;
 
 				IF(nesting > 0)
 					CONTINUE;
 
-				IF((nesting == 0) & ((delim_mask >> t) & isPunct))
+				isDelim ::= ((delim_mask >> t) & isPunct);
+				IF((nesting == 0) & isDelim)
 					RETURN >t;
 
 				IF(nesting < 0)
 				{
-					fail_pos(start, "Expected punctuation before nesting level ends");
+					fail_pos(start, "Expected delimeter before nesting level ends");
 					DIE;
 				}
 			}
@@ -173,59 +140,48 @@ INCLUDE "../tokeniser/tokeniser.rl"
 		}
 
 		[Punctuations...]
-		skip_nesting_until_after(punct: Punctuations!...) tok::Punctuation --
+		skip_nesting_until_after(punct: Punctuations!...) tok::Type --
 		{
 			delim_mask: U4 := 0;
-			(delim_mask |= <U4>(1) << <U1>(<tok::Punctuation>(punct)))...;
+			(delim_mask |= <U4>(1) << <U1>(<tok::Type>(punct)))...;
 
 			= skip_nesting_until_after_mask(delim_mask);
 		}
 
-		skip_nesting_until_mask(delim_mask: U4) tok::Punctuation
+		skip_nesting_until_mask(delim_mask: U4) tok::Type
 		{
-			open_mask: U4 := 0;
-			open_mask |= <U4>(1) << <U1>(tok::Punctuation::parentheseOpen);
-			open_mask |= <U4>(1) << <U1>(tok::Punctuation::braceOpen);
-			open_mask |= <U4>(1) << <U1>(tok::Punctuation::bracketOpen);
+			open_mask  ::= tok::Type::FLAGS(:parentheseOpen,  :braceOpen,  :bracketOpen);
+			close_mask ::= tok::Type::FLAGS(:parentheseClose, :braceClose, :bracketClose);
 
-			close_mask: U4 := 0;
-			close_mask |= <U4>(1) << <U1>(tok::Punctuation::parentheseClose);
-			close_mask |= <U4>(1) << <U1>(tok::Punctuation::braceClose);
-			close_mask |= <U4>(1) << <U1>(tok::Punctuation::bracketClose);
-
-			ASSERT(###tok::Punctuation < 32);
-
-			IF((close_mask >> <U1>(stype().Punctuation)) & (type() == :Punctuation))
+			IF((close_mask >> U4 type()) & (U4 type() < 64))
 				fail("expected nesting to be opened here.");
 
 			start ::= progress();
 
-			PREFETCH_READ &Hot[1*(CACHELINE / SIZEOF(tok::TokenHot))];
-			PREFETCH_READ &Hot[2*(CACHELINE / SIZEOF(tok::TokenHot))];
-			PREFETCH_READ &Hot[3*(CACHELINE / SIZEOF(tok::TokenHot))];
+			PREFETCH_READ (<RAW*>(&Type[0]) + CACHELINE);
+			PREFETCH_READ (<RAW*>(&Type[0]) + 2*CACHELINE);
+			PREFETCH_READ (<RAW*>(&Type[0]) + 3*CACHELINE);
 
 			nesting ::= 0;
 			WHILE(type() != :EOF)
 			{
-				isPunct ::= (type() == :Punctuation);
-				t: U1 := <U1>(stype().Punctuation);
-				nest_diff ::= ((open_mask >> t) & isPunct) - ((close_mask >> t) & isPunct);
+				t ::= U4 type();
+				isPunct ::= (t < 64);
+				isOpen ::= (open_mask >> t) & isPunct;
+				isClose ::= (close_mask >> t) & isPunct;
+				isDelim ::= (delim_mask >> t) & isPunct;
 
-				IF(nesting > 0)
-				{
-					nesting += nest_diff;
-					next();
-					CONTINUE;
-				}
+				oldNesting ::= nesting;
+				nesting += isOpen - isClose;
 
-				IF((nesting == 0) & ((delim_mask >> t) & isPunct))
+				IF((oldNesting == 0) & isDelim)
 					RETURN >t;
-
-				nesting += nest_diff;
-				next();
 
 				IF(nesting < 0)
 					fail_pos(start, "Expected punctuation before nesting level ends");
+
+				next();
+
 			}
 
 			fail_pos(
@@ -235,42 +191,40 @@ INCLUDE "../tokeniser/tokeniser.rl"
 		}
 
 		[Punctuations...]
-		skip_nesting_until(punct: Punctuations!...) tok::Punctuation --
+		skip_nesting_until(punct: Punctuations!...) tok::Type --
 		{
 			delim_mask: U4 := 0;
-			(delim_mask |= <U4>(1) << <U1>(<tok::Punctuation>(punct)))...;
+			(delim_mask |= <U4>(1) << <U1>(<tok::Type>(punct)))...;
 			
 			= skip_nesting_until_mask(delim_mask);
 		}
 
-		skip_until_nesting_ends_or_mask(delim_mask: U4) tok::Punctuation
+		skip_until_nesting_ends_or_mask(delim_mask: U4) tok::Type
 		{
 			open_mask: U4 := 0;
-			open_mask |= <U4>(1) << <U1>(tok::Punctuation::parentheseOpen);
-			open_mask |= <U4>(1) << <U1>(tok::Punctuation::braceOpen);
-			open_mask |= <U4>(1) << <U1>(tok::Punctuation::bracketOpen);
+			open_mask |= <U4>(1) << <U1>(tok::Type::parentheseOpen);
+			open_mask |= <U4>(1) << <U1>(tok::Type::braceOpen);
+			open_mask |= <U4>(1) << <U1>(tok::Type::bracketOpen);
 
 			close_mask: U4 := 0;
-			close_mask |= <U4>(1) << <U1>(tok::Punctuation::parentheseClose);
-			close_mask |= <U4>(1) << <U1>(tok::Punctuation::braceClose);
-			close_mask |= <U4>(1) << <U1>(tok::Punctuation::bracketClose);
+			close_mask |= <U4>(1) << <U1>(tok::Type::parentheseClose);
+			close_mask |= <U4>(1) << <U1>(tok::Type::braceClose);
+			close_mask |= <U4>(1) << <U1>(tok::Type::bracketClose);
 
-			ASSERT(###tok::Punctuation < 32);
-
-			IF((close_mask >> <U1>(stype().Punctuation)) & (type() == :Punctuation))
-				RETURN stype().Punctuation;
+			IF((close_mask >> U1 type()) & (U4 type() < 64))
+				RETURN type();
 
 			start ::= progress();
 
-			PREFETCH_READ &Hot[1*(CACHELINE / SIZEOF(tok::TokenHot))];
-			PREFETCH_READ &Hot[2*(CACHELINE / SIZEOF(tok::TokenHot))];
-			PREFETCH_READ &Hot[3*(CACHELINE / SIZEOF(tok::TokenHot))];
+			PREFETCH_READ (<RAW*>(&Type[0]) + CACHELINE);
+			PREFETCH_READ (<RAW*>(&Type[0]) + 2*CACHELINE);
+			PREFETCH_READ (<RAW*>(&Type[0]) + 3*CACHELINE);
 
 			nesting ::= 0;
 			WHILE(type() != :EOF)
 			{
-				isPunct ::= (type() == :Punctuation);
-				t: U1 := <U1>(stype().Punctuation);
+				t ::= U4 type();
+				isPunct ::= (t < 64);
 				nest_diff ::= ((open_mask >> t) & isPunct) - ((close_mask >> t) & isPunct);
 				nesting += nest_diff;
 
@@ -295,42 +249,28 @@ INCLUDE "../tokeniser/tokeniser.rl"
 		}
 
 		[Punctuations...]
-		skip_until_nesting_ends_or(punct: Punctuations!...) tok::Punctuation --
+		skip_until_nesting_ends_or(punct: Punctuations!...) tok::Type --
 		{
 			delim_mask: U4 := 0;
-			(delim_mask |= <U4>(1) << <U1>(<tok::Punctuation>(punct)))...;
+			(delim_mask |= tok::Type::FLAGS(punct))...;
 			
 			= skip_until_nesting_ends_or_mask(delim_mask);
 		}
 
 		[Punctuations...]
-		skip_until_nesting_ends(punct: Punctuations!...) tok::Punctuation --
+		skip_until_nesting_ends(punct: Punctuations!...) tok::Type --
 		{
 			= skip_until_nesting_ends_or_mask(0);
 		}
 
-		next_if(b: BOOL) VOID -- { Hot += b; Token += b; }
-		next() VOID --  { Hot++;    Token++;    } 
-		next2() VOID -- { Hot += 2; Token += 2; }
+		next_if(b: BOOL) VOID -- { Type += b; Token += b; }
+		next() VOID --  { Type++;    Token++;    } 
+		next2() VOID -- { Type += 2; Token += 2; }
 
-		advance_by(amount: U4) VOID -- { Hot += amount; Token += amount; }
+		advance_by(amount: U4) VOID -- { Type += amount; Token += amount; }
 
-		# type() ENUM tok::Type -- := Hot->Type;
-		# stype() tok::Type -- := Hot->SType;
+		# type() tok::Type -- := *Type;
 		# payload() tok::Payload -- := Payloads[Token];
-
-		# match_pp(t1: ENUM tok::Type, t2: ENUM tok::Type) BOOL --
-			:= match_p(0, t1) && match_p(1, t2);
-
-		# match_ps(t1: ENUM tok::Type, t2: TAGGED tok::Type) BOOL --
-			:= match_p(0, t1) && match_s(1, t2);
-
-		# match_sp(t1: TAGGED tok::Type, t2: ENUM tok::Type) BOOL --
-			:= match_s(0, t1) && match_p(1, t2);
-
-		# match_ss(t1: TAGGED tok::Type, t2: TAGGED tok::Type) BOOL --
-			:= match_s(0, t1) && match_s(1, t2);
-
 
 		# context() CHAR #[#]
 			:= Ctx
@@ -372,7 +312,7 @@ INCLUDE "../tokeniser/tokeniser.rl"
 		[A...]
 		fail_at(w: WHERE, a: A!&&...) VOID --
 		{
-			current: TAGGED tok::Type (type(), stype());
+			current ::= type();
 			term::error(w,
 				<A!&&>(a)..., " in ", context(),
 				" at ", tok::name(current));

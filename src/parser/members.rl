@@ -456,52 +456,52 @@ INCLUDE "../mempool.rl"
 	?	shiftRightAssign
 	}
 
-	binOpsFromBinaryTok: BinaryOperator[TABLE tok::BinaryOperator](
-		:forwardSlash(:divide),
-		:percent(:modulo),
-		:doublePipe(:logOr),
-		:circumflex(:bitXor),
-		:exclamationMarkEqual(:notEqual),
-		:dotAsterisk(:bindReference),
-		:dot(:fieldAccess),
-		:tripleGreater(:rotateRight),
-		:doubleGreater(:shiftRight),
-		:minusGreaterAsterisk(:ptrBindReference),
-		:minusGreater(:ptrFieldAccess),
-		:doubleEqual(:equal),
-		:greaterEqual(:greaterEqual),
-		:greater(:greater),
-		:tripleLess(:rotateLeft),
-		:doubleLess(:shiftLeft),
-		:lessEqual(:lessEqual),
-		:lessGreater(:compare),
-		:less(:less)
+	binOpsFromBinaryTok: {tok::Type, BinaryOperator}[?](
+		:forwardSlash:         :divide,
+		:percent:              :modulo,
+		:doublePipe:           :logOr,
+		:circumflex:           :bitXor,
+		:exclamationMarkEqual: :notEqual,
+		:dotAsterisk:          :bindReference,
+		:dot:                  :fieldAccess,
+		:tripleGreater:        :rotateRight,
+		:doubleGreater:        :shiftRight,
+		:minusGreaterAsterisk: :ptrBindReference,
+		:minusGreater:         :ptrFieldAccess,
+		:doubleEqual:          :equal,
+		:greaterEqual:         :greaterEqual,
+		:greater:              :greater,
+		:tripleLess:           :rotateLeft,
+		:doubleLess:           :shiftLeft,
+		:lessEqual:            :lessEqual,
+		:lessGreater:          :compare,
+		:less:                 :less
 	);
 
-	binOpsFromPrefixTok: BinaryOperator[TABLE tok::PrefixOrBinaryOperator](
-		:asterisk(:multiply),
-		:pipe(:bitOr),
-		:plus(:add),
-		:minus(:subtract),
-		:doubleAmp(:logAnd),
-		:amp(:bitAnd)
+	binOpsFromPrefixTok: {tok::Type, BinaryOperator}[?](
+		:asterisk:  :multiply,
+		:pipe:      :bitOr,
+		:plus:      :add,
+		:minus:     :subtract,
+		:doubleAmp: :logAnd,
+		:amp:       :bitAnd
 	);
 
-	binOpsFromAssignmentTok: BinaryOperator[TABLE tok::AssignmentOperator](
-		:plusEqual(:addAsign),
-		:minusEqual(:subAssign),
-		:asteriskEqual(:mulAssign),
-		:forwardSlashEqual(:divAssign),
-		:percentEqual(:modAssign),
-		:circumflexEqual(:xorAssign),
-		:doubleAmpEqual(:logAndAssign),
-		:ampEqual(:bitAndAssign),
-		:doublePipeEqual(:logOrAssign),
-		:pipeEqual(:bitOrAssign),
-		:tripleLessEqual(:rotateLeftAssign),
-		:doubleLessEqual(:shiftLeftAssign),
-		:tripleGreaterEqual(:rotateRightAssign),
-		:doubleGreaterEqual(:shiftRightAssign)
+	binOpsFromAssignmentTok: {tok::Type, BinaryOperator}[?](
+		:plusEqual:          :addAsign,
+		:minusEqual:         :subAssign,
+		:asteriskEqual:      :mulAssign,
+		:forwardSlashEqual:  :divAssign,
+		:percentEqual:       :modAssign,
+		:circumflexEqual:    :xorAssign,
+		:doubleAmpEqual:     :logAndAssign,
+		:ampEqual:           :bitAndAssign,
+		:doublePipeEqual:    :logOrAssign,
+		:pipeEqual:          :bitOrAssign,
+		:tripleLessEqual:    :rotateLeftAssign,
+		:doubleLessEqual:    :shiftLeftAssign,
+		:tripleGreaterEqual: :rotateRightAssign,
+		:doubleGreaterEqual: :shiftRightAssign
 	);
 
 	ENUM PostfixOperator
@@ -511,13 +511,13 @@ INCLUDE "../mempool.rl"
 	?	postIncrement,
 	?	postDecrement
 	}
-	postfixOpsFromPostfixTok: PostfixOperator[TABLE tok::PostfixOperator](
-		:questionMark(:boolCheck)
+	postfixOpsFromPostfixTok: {tok::Type, PostfixOperator}[?](
+		:questionMark: :boolCheck
 	);
-	postfixOpsFromPrefixTok: PostfixOperator[TABLE tok::PrefixOrPostfixOperator](
-		:exclamationMark(:valueOf),
-		:doublePlus(:postIncrement),
-		:doubleMinus(:postDecrement)
+	postfixOpsFromPrefixTok: {tok::Type, PostfixOperator}[?](
+		:exclamationMark: :valueOf,
+		:doublePlus:      :postIncrement,
+		:doubleMinus:     :postDecrement
 	);
 
 	ENUM PrefixOperator
@@ -545,29 +545,29 @@ INCLUDE "../mempool.rl"
 		move
 	}
 
-	prefixOpsFromPostfixTok: PrefixOperator[TABLE tok::PrefixOrPostfixOperator](
-		:exclamationMark(:logNot),
-		:doublePlus(:preIncrement),
-		:doubleMinus(:preDecrement)
+	prefixOpsFromPostfixTok: {tok::Type, PrefixOperator}[?](
+		:exclamationMark: :logNot,
+		:doublePlus:      :preIncrement,
+		:doubleMinus:     :preDecrement
 	);
 
-	prefixOpsFromBinaryTok: PrefixOperator[TABLE tok::PrefixOrBinaryOperator](
-		:asterisk(:dereference),
-		:pipe(:structure),
-		:plus(:copy),
-		:minus(:negate),
-		:doubleAmp(:move),
-		:amp(:pointerOf) // TODO: later on, change this to :referenceOf!
+	prefixOpsFromBinaryTok: {tok::Type, PrefixOperator}[?](
+		:asterisk:  :dereference,
+		:pipe:      :structure,
+		:plus:      :copy,
+		:minus:     :negate,
+		:doubleAmp: :move,
+		:amp:       :pointerOf // TODO: later on, change this to :referenceOf!
 	);
 
-	prefixOpsFromPrefixTok: PrefixOperator[TABLE tok::PrefixOperator](
-		:minusColon(:negateAssign),
-		:backslash(:pointerOf),
-		:exclamationMarkColon(:logNotAssign),
-		:tildeColon(:bitNotAssign),
-		:tilde(:bitNot),
-		:tripleAmp(:realAddrOf),
-		:doubleHash(:countOf)
+	prefixOpsFromPrefixTok: {tok::Type, PrefixOperator}[?](
+		:minusColon:           :negateAssign,
+		:backslash:            :pointerOf,
+		:exclamationMarkColon: :logNotAssign,
+		:tildeColon:           :bitNotAssign,
+		:tilde:                :bitNot,
+		:tripleAmp:            :realAddrOf,
+		:doubleHash:           :countOf
 	);
 
 	ENUM TernaryOperator {

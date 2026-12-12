@@ -24,17 +24,19 @@ INCLUDE 'std/hash'
 		{...};
 	}
 
-	HotsAlloc: std::temp::Alloc;
+	TypesAlloc: std::temp::Alloc;
 	PayloadsAlloc: std::temp::Alloc;
+	ExtPayloadsAlloc: std::temp::Alloc;
 	PositionsAlloc: std::temp::Alloc;
 
 	// over-allocated, but should not be a problem.
 	fileClassificationBuffer: U1[#];
 
 	{}:
-		HotsAlloc      := :custom(SIZEOF(tok::TokenHot) * MI, SIZEOF(tok::TokenHot) * MI),
-		PayloadsAlloc  := :custom(SIZEOF(tok::Payload)  * MI, SIZEOF(tok::Payload)  * MI),
-		PositionsAlloc := :custom(SIZEOF(tok::Position) * MI, SIZEOF(tok::Position) * MI),
+		TypesAlloc       := :custom_equal(SIZEOF(tok::Type)            * MI),
+		PayloadsAlloc    := :custom_equal(SIZEOF(tok::Payload)         * MI),
+		ExtPayloadsAlloc := :custom_equal(SIZEOF(tok::ExtendedPayload) * MI),
+		PositionsAlloc   := :custom_equal(SIZEOF(tok::Position)        * MI),
 		fileClassificationBuffer := std::heap::alloc.[U1]alloc_array(1 * MI);
 
 	[T]
@@ -73,9 +75,10 @@ INCLUDE 'std/hash'
 
 		// This should ensure we do not have a relocation in a file.
 		capacity ::= 256 * KI;
-		alloc_array(HotsAlloc,      output->Tokens.Hots,      capacity);
-		alloc_array(PayloadsAlloc,  output->Tokens.Payloads,  capacity);
-		alloc_array(PositionsAlloc, output->Tokens.Positions, capacity);
+		alloc_array(TypesAlloc,       output->Tokens.Types,       capacity);
+		alloc_array(PayloadsAlloc,    output->Tokens.Payloads,    capacity);
+		alloc_array(ExtPayloadsAlloc, output->Tokens.ExtPayloads, capacity);
+		alloc_array(PositionsAlloc,   output->Tokens.Positions,   capacity);
 
 		output->Tokens.TokenCount := 0;
 
@@ -98,9 +101,10 @@ INCLUDE 'std/hash'
 			old ::= capacity;
 			capacity *= 2;
 
-			grow_array(HotsAlloc,      output->Tokens.Hots,      old, capacity);
-			grow_array(PayloadsAlloc,  output->Tokens.Payloads,  old, capacity);
-			grow_array(PositionsAlloc, output->Tokens.Positions, old, capacity);
+			grow_array(TypesAlloc,       output->Tokens.Types,       old, capacity);
+			grow_array(PayloadsAlloc,    output->Tokens.Payloads,    old, capacity);
+			grow_array(ExtPayloadsAlloc, output->Tokens.ExtPayloads, old, capacity);
+			grow_array(PositionsAlloc,   output->Tokens.Positions,   old, capacity);
 		}
 		output->Tokens += <tok::Token>(:EOF);
 
@@ -109,9 +113,11 @@ INCLUDE 'std/hash'
 
 		// Reset allocator to the actual allocation size.
 		overshoot ::= capacity - ##output->Tokens;
-		HotsAlloc.shrink_last_allocation_by(overshoot * SIZEOF(tok::TokenHot));
+		TypesAlloc.shrink_last_allocation_by(overshoot * SIZEOF(tok::Type));
 		PayloadsAlloc.shrink_last_allocation_by(overshoot * SIZEOF(tok::Payload));
 		PositionsAlloc.shrink_last_allocation_by(overshoot * SIZEOF(tok::Position));
+		overshoot := capacity - output->Tokens.ExtPayloadCount;
+		ExtPayloadsAlloc.shrink_last_allocation_by(overshoot * SIZEOF(tok::ExtendedPayload));
 
 		= (!input.IsDummy, input.File);
 	}

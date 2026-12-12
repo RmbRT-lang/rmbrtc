@@ -5,32 +5,31 @@ INCLUDE "specials.rl"
 
 ::rlc::tok
 {
-	TokenHot {
-		Type: ENUM tok::Type;
-		SType: tok::Type;
-	}
-
 	Position {
 		Pos: src::Position;
 		Length: src::Size;
 	}
 
+	(/
 	FileTokens {
-		Hots: TokenHot-std::Vec;
-		Payloads: tok::Payload-std::Vec;
-		Positions: Position -std::Vec;
+		Types:       tok::Type           -std::Vec;
+		Payloads:    tok::Payload        -std::Vec;
+		ExtPayloads: tok::ExtendedPayload-std::Vec;
+		Positions:   Position            -std::Vec;
 
 		reserve(count: U4) VOID
 		{
-			Hots.reserve(count);
+			Types.reserve(count);
 			Payloads.reserve(count);
+			ExtPayloads.reserve(count);
 			Positions.reserve(count);
 		}
 
 		clear_reuse() VOID
 		{
-			Hots.clear_reuse();
+			Types.clear_reuse();
 			Payloads.clear_reuse();
+			ExtPayloads.clear_reuse();
 			Positions.clear_reuse();
 		}
 
@@ -38,52 +37,69 @@ INCLUDE "specials.rl"
 		{
 			IF(capacity() == ##THIS) reserve(capacity() * 2);
 			std::vec::pushback_ok(
-				(Hots,      (token.Type, token.SType)),
-				(Payloads,  token.Payload),
-				(Positions, (token.Position, token.Length)));
+				Types:       token.Type,
+				Payloads:    token.Payload,
+				ExtPayloads: token.ExtPayload,
+				Positions:   (token.Position, token.Length));
 		}
 
-		# ## THIS U4 -- := ##Hots;
+		# ## THIS U4 -- := ##Types;
 
-		# capacity() U4 -- := Hots.Capacity;
+		# capacity() U4 -- := Types.Capacity;
 
 		# view() FileTokenView {
 			ret: FileTokenView (NOINIT);
 
 			ret.TokenCount := ##THIS;
-			ret.Hots := Hots![];
+			ret.Types := Types![];
 			ret.Payloads := Payloads![];
+			ret.ExtPayloads := ExtPayloads![];
 			ret.Positions := Positions![];
 
 			= ret;
 		}
-	}
+	}/)
 
 	FileTokenView {
 		TokenCount: U4;
-		Hots: TokenHot[];
+		Types: tok::Type[];
 		Payloads: tok::Payload[];
 		Positions: Position[];
+		ExtPayloadCount: U4;
+		ExtPayloads: tok::ExtendedPayload[];
 
 		THIS += (token: tok::Token #&) VOID --
 		{
-			Hots     [TokenCount].Type   := token.Type;
-			Hots     [TokenCount].SType  .{ token.SType };
+			Types    [TokenCount]        := token.Type;
 			Payloads [TokenCount]        .{ token.Payload };
 			Positions[TokenCount].Pos    := token.Position;
 			Positions[TokenCount].Length := token.Length;
 			TokenCount++;
+			ExtPayloads[ExtPayloadCount].{ token.ExtPayload };
+			hasPayload ::= (U4 token.Type < 64) & tok::Type::FLAGS(
+				:identifier,
+				:number_literal,
+				:raw_literal_1,
+				:raw_literal_2,
+				:raw_literal_4,
+				:raw_literal_8,
+				:string_tick,
+				:string_quote,
+				:string_apostrophe,
+				:string_backtick) >> U4 token.Type;
+			ExtPayloadCount += hasPayload;
 		}
 
 		# ## THIS U4 -- := TokenCount;
 	}
 
 	TwoTokens {
-		Hots: TokenHot[2];
+		Types: tok::Type[2];
 		Payloads: tok::Payload[2];
+		ExtPayloads: tok::ExtendedPayload[2];
 		Positions: Position[2];
 
-		view() FileTokenView := (0, Hots[], Payloads[], Positions[]);
+		view() FileTokenView := (0, Types[], Payloads[], Positions[], 0, ExtPayloads[]);
 	}
 
 	(/ currently mandatory latency per token:
@@ -370,12 +386,14 @@ INCLUDE "specials.rl"
 				'\'', '"', '`':
 				{
 					string(next);
-					out->Hots[][##*out] := <TokenHot>(:String, :String(>
-							<U1>(<U1>(case) + <S1>(
-								<U1>(tok::StringType::StringQuote) -
-								<U1>(FirstCase::string_quote)))
-						));
-					out->Payloads[][##*out].{ :String(Start, Read - Start) };
+					i ::= ##*out;
+					ext ::= out->ExtPayloadCount++;
+					out->Types[][i] := >(
+						U1 case +
+						U1 tok::StringType::StringQuote -
+						U1 FirstCase::string_quote);
+					out->Payloads[][i] := :ExtPayload(out->ExtPayloadCount);
+					out->ExtPayloads[][ext] := :String(Start, Read-Start);
 				}
 				//:special:
 				'+','-','*','\\','%','!','^','~','&','|','?',':','@','.',',',';','=',
@@ -606,7 +624,7 @@ INCLUDE "specials.rl"
 			FOR(specials_lut[][<U1>(next4)])
 				IF(next4 & IT.(1) == IT.(0))
 				{
-					out->Hots[][##*out] := <TokenHot>(IT.(2), :EOF(IT.(3)));
+					out->Types[][##*out] := IT.(2);
 					Read += (POPCNT(IT.(1)) >> 3) -1;
 					RETURN;
 				}
@@ -623,27 +641,69 @@ INCLUDE "specials.rl"
 			kwcase_mask: U8# := FollowCase::FLAGS(:keywordcase) * 0x0101010101010101;
 
 			nonKWCase ::= FALSE;
-			c8: U8 (NOINIT);
-			cl8: U8 (NOINIT);
 
-			DO()
+			w0: U8 (NOINIT); w1: U8 (NOINIT);
+			(w0, w1) := look8_2();
+
+			c8_2 ::= look8_class_2();
+
+			len ::= 0;
+
+			w ::= c8_2.(0);
+			cl8 ::= w & idfollow_mask;
+
 			{
-				c8 := look8_class();
-				cl8 := c8 & idfollow_mask;
-			} FOR(cl8 == idfollow_mask; (Read += 8, nonKWCase |= kwcase_mask &~ c8))
+
+				full ::= (cl8 == idfollow_mask);
+				len += full;
+				nonKWCase |= MASK(full) & (kwcase_mask &~ w);
+
+				w := full ?? c8_2.(1) : w;
+				cl8 := w & idfollow_mask;
+			}
+
+			{
+				full ::= (cl8 == idfollow_mask);
+				nonKWCase |= MASK(full) & (kwcase_mask &~ w);
+				len += full;
+			}
+
+			Read += 8 * len;
+
+			t: tok::Type (NOINIT);
+			IF[too_long](len == 2)
+			{
+				{
+					w := look8_class();
+					cl8 := w & idfollow_mask;
+				}
+				IF!(cl8) BREAK [too_long];
+
+				WHILE(cl8 == idfollow_mask)
+				{
+					Read += 8;
+					w := look8_class();
+					cl8 := w & idfollow_mask;
+				}
+
+				// [keyword().KW]: partial_mask is all 1-bits until before the first idfollow_mask bit that was not met by cl8. To make this mask valid for keywordcase as well, the idfollow_mask bit must come BEFORE the keywordcase bit, so that both bits have the same value.
+				partial_mask ::= FIRST1BIT(idfollow_mask &~ cl8) - 1;
+				nonKWCase |= (kwcase_mask &~ w) & partial_mask;
+				Read += POPCNT ( cl8 & partial_mask );
+
+				out->Types[##*out] := :identifier;
+				RETURN;
+			}
 
 			// [keyword().KW]: partial_mask is all 1-bits until before the first idfollow_mask bit that was not met by cl8. To make this mask valid for keywordcase as well, the idfollow_mask bit must come BEFORE the keywordcase bit, so that both bits have the same value.
-			partial_mask ::= FIRST1BIT(idfollow_mask &~ cl8) - 1;
-			nonKWCase |= (kwcase_mask &~ c8) & partial_mask;
+			partial_mask ::= FIRST1BIT(idfollow_mask &~ w) - 1;
+			nonKWCase |= (kwcase_mask &~ w) & partial_mask;
 			Read += POPCNT ( cl8 & partial_mask );
 
 			IF!(nonKWCase)
-			{
-				kw ::= tok::lookup_keyword(tok_str(), partial_mask);
-				out->Hots[##*out] := <TokenHot>(kw.(0), :EOF(kw.(1)));
-			}
+				out->Types[##*out] := tok::lookup_keyword(w0, w1, len>0, partial_mask);
 			ELSE
-				out->Hots[##*out] := <TokenHot>(:Identifier, :EOF(0));
+				out->Types[##*out] := :identifier;
 		}
 
 		identifier(out: FileTokenView \) VOID --
@@ -659,7 +719,7 @@ INCLUDE "specials.rl"
 				cl8 := c8 & follow_mask;
 			} FOR(cl8 == follow_mask; Read += 8)
 			Read += POPCNT ( cl8 & (FIRST1BIT(follow_mask &~ cl8) - 1) );
-			out->Hots[][##*out] := <TokenHot>(:Identifier, :EOF(0));
+			out->Types[][##*out] := :identifier;
 		}
 
 		// For non-decimal numbers.
@@ -775,8 +835,9 @@ INCLUDE "specials.rl"
 			IF(FollowCase::FLAGS(:idfollow) & <U1>(cl8))
 				term::error(at(), "invalid follow-up character after number");
 
-			out->Hots[##*out] := <TokenHot>(:Number, :Number(:Normal));
-			out->Payloads[##*out].{ :Number(number) };
+			out->Types[##*out] := :number_literal;
+			out->Payloads[##*out] := :ExtPayload(out->ExtPayloadCount);
+			out->ExtPayloads[out->ExtPayloadCount].{ :Number(number) };
 		}
 
 		number_literal(out: FileTokenView \, last: CHAR) VOID --
@@ -833,13 +894,14 @@ INCLUDE "specials.rl"
 				term::error(at(), "invalid follow-up character after number");
 
 			Read += i;
-			out->Hots[##*out] := <TokenHot>(:Number, :Number(:Normal));
-			out->Payloads[##*out].{ :Number(number) };
+			out->Types[##*out] := :number_literal;
+			out->Payloads[##*out] := :ExtPayload(out->ExtPayloadCount);
+			out->ExtPayloads[out->ExtPayloadCount].{ :Number(number) };
 		}
 
 		forward_tick_string(out: FileTokenView \) VOID --
 		{
-			out->Hots[##*out] := <TokenHot>(:String, :String(:StringTick));
+			out->Types[##*out] := :string_tick;
 			WHILE(!eat2("´"))
 			{
 				IF:!(c ::= getc())

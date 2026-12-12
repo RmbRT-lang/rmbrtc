@@ -253,7 +253,7 @@ INCLUDE "../../parser/ids.rl"
 			{BARE};
 
 			scope: scoper::Namespace \;
-			name_str: tok::TokenStringPayload;
+			name_str: tok::StringPayload;
 			span: parser::TokenSpan;
 			Next: Entry *; // Entries are allocated in a bump allocator, but we cannot guarantee continuity, so we have a linked list.
 		}
@@ -268,7 +268,7 @@ INCLUDE "../../parser/ids.rl"
 
 		{}: Alloc := :custom(64*KI, 64*KI);
 
-		register_test(scope: scoper::Namespace \, span: parser::TokenSpan, name: tok::TokenStringPayload) VOID
+		register_test(scope: scoper::Namespace \, span: parser::TokenSpan, name: tok::StringPayload) VOID
 		{
 			e ::= Alloc.[Entry]alloc();
 			e->scope := scope;
@@ -1026,7 +1026,7 @@ INCLUDE "../../parser/ids.rl"
 		= args;
 	}
 
-	preparse_symbolic_constant(p: parser::Parser &, delim: tok::Punctuation) parser::DefinitionSymbolConstant
+	preparse_symbolic_constant(p: parser::Parser &, delim: tok::Type) parser::DefinitionSymbolConstant
 	{
 		ret: parser::DefinitionSymbolConstant (NOINIT);
 
