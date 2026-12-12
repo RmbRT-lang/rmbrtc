@@ -79,14 +79,14 @@ main(args: CHAR[#][#]) INT
 	buildType ::= rlc::compiler::BuildType::executable;
 
 	flags: CHAR#[#][TABLE rlc::compiler::BuildType]#(
-		:executable("exe"),
-		:library("lib"),
-		:sharedLibrary("shared"),
-		:test("test"), // build tests.
-		:checkSyntax("syntax"), // only syntax.
-		:createAST("create-ast"), // only create the AST and check includes.
-		:verifySimple("quick-dry"), // simple symbol resolution, no templates.
-		:verifyFull("dry") // templates.
+		:executable: "exe",
+		:library: "lib",
+		:sharedLibrary: "shared",
+		:test: "test", // build tests.
+		:checkSyntax: "syntax", // only syntax.
+		:createAST: "create-ast", // only create the AST and check includes.
+		:verifySimple: "quick-dry", // simple symbol resolution, no templates.
+		:verifyFull: "dry" // templates.
 	);
 
 	flag ::= 1;
