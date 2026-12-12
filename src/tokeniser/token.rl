@@ -40,23 +40,11 @@ INCLUDE "../identifierPool.rl"
 		dollar,
 		hash,
 
-	// ENUM FlowControlKeyword
-		break := KEYWORDS_START,
-		catch,
-		continue,
-		default,
-		die,
-		do,
-		else,
-		equal,
-		finally,
-		for,
-		if,
-		return,
-		switch,
-		throw,
-		try,
-		while,
+	// ENUM VModeKeyword -- must have identical order to Class::DeclMode, parser::Abstractness
+		abstract := KEYWORDS_START,
+		final,
+		virtual,
+		override,
 
 	//  ENUM AuxKeyword
 		assert,
@@ -77,6 +65,24 @@ INCLUDE "../identifierPool.rl"
 		or,
 		stackframe,
 
+	// ENUM FlowControlKeyword
+		break,
+		catch,
+		continue,
+		default,
+		die,
+		do,
+		else,
+		equal,
+		finally,
+		for,
+		if,
+		return,
+		switch,
+		throw,
+		try,
+		while,
+
 	// ENUM RegionKeyword
 		unknown,
 		local,
@@ -88,14 +94,11 @@ INCLUDE "../identifierPool.rl"
 	// parser::Class::DeclMode depends on the relative ordering of this.
 	// parser::FunctionFinality depends on the relative ordering of this.
 	// ENUM DeclarationKeyword
-		abstract,
 		destructor,
 		enum,
 		extern,
 		export,
-		final,
 		mask,
-		override,
 		private,
 		protected,
 		public,
@@ -103,7 +106,6 @@ INCLUDE "../identifierPool.rl"
 		tagged,
 		test,
 		union,
-		virtual,
 
 	// ENUM BuiltinType
 		bool,
@@ -258,23 +260,11 @@ INCLUDE "../identifierPool.rl"
 		:dollar:             :Punctuation,
 		:hash:               :Punctuation,
 
-		// ENUM FlowControlKeyword
-		:break:    :FlowControl,
-		:catch:    :FlowControl,
-		:continue: :FlowControl,
-		:default:  :FlowControl,
-		:die:      :FlowControl,
-		:do:       :FlowControl,
-		:else:     :FlowControl,
-		:equal:    :FlowControl,
-		:finally:  :FlowControl,
-		:for:      :FlowControl,
-		:if:       :FlowControl,
-		:return:   :FlowControl,
-		:switch:   :FlowControl,
-		:throw:    :FlowControl,
-		:try:      :FlowControl,
-		:while:    :FlowControl,
+		// ENUM VModeKeyword
+		:abstract:   :VMode,
+		:final:      :VMode,
+		:virtual:    :VMode,
+		:override:   :VMode,
 
 		//  ENUM AuxKeyword
 		:assert:     :AuxKeyword,
@@ -295,6 +285,24 @@ INCLUDE "../identifierPool.rl"
 		:or:         :AuxKeyword,
 		:stackframe: :AuxKeyword,
 
+		// ENUM FlowControlKeyword
+		:break:    :FlowControl,
+		:catch:    :FlowControl,
+		:continue: :FlowControl,
+		:default:  :FlowControl,
+		:die:      :FlowControl,
+		:do:       :FlowControl,
+		:else:     :FlowControl,
+		:equal:    :FlowControl,
+		:finally:  :FlowControl,
+		:for:      :FlowControl,
+		:if:       :FlowControl,
+		:return:   :FlowControl,
+		:switch:   :FlowControl,
+		:throw:    :FlowControl,
+		:try:      :FlowControl,
+		:while:    :FlowControl,
+
 		// ENUM RegionKeyword
 		:unknown: :Region,
 		:local:   :Region,
@@ -306,14 +314,11 @@ INCLUDE "../identifierPool.rl"
 		// parser::Class::DeclMode depends on the relative ordering of this.
 		// parser::FunctionFinality depends on the relative ordering of this.
 		// ENUM DeclarationKeyword
-		:abstract:   :Declaration,
 		:destructor: :Declaration,
 		:enum:       :Declaration,
 		:extern:     :Declaration,
 		:export:     :Declaration,
-		:final:      :Declaration,
 		:mask:       :Declaration,
-		:override:   :Declaration,
 		:private:    :Declaration,
 		:protected:  :Declaration,
 		:public:     :Declaration,
@@ -321,7 +326,6 @@ INCLUDE "../identifierPool.rl"
 		:tagged:     :Declaration,
 		:test:       :Declaration,
 		:union:      :Declaration,
-		:virtual:    :Declaration,
 
 		// ENUM BuiltinType
 		:bool:  :BuiltinType,
@@ -466,6 +470,7 @@ INCLUDE "../identifierPool.rl"
 		Number,
 		String,
 		Punctuation,
+		VMode,
 		FlowControl,
 		AuxKeyword,
 		Region,

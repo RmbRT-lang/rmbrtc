@@ -297,271 +297,271 @@ INCLUDE "../../parser/ids.rl"
 
 		TRY SWITCH(p.type())
 		{
-		:Identifier:
+		:identifier:
 		{
-			at ::= p.progress();  name ::= p.stype().Identifier;  p.next();
+			at ::= p.progress();  name ::= p.payload().Identifier.Global;  p.next();
 
 			global_decl_name ::= global_to_decl_name(name);
 
 			entry ::= scope->ensure(global_decl_name);
-			start ::= p.progress();
 
 			SWITCH(p.type())
 			{
-			:Punctuation:
-				SWITCH(p.stype().Punctuation)
-				{
-				:parentheseOpen: {
-					out ::= mempool::[parser::Function]alloc_unhashed_t();
-					preparse_function(p, out.(0), name, template);
-					entry->set_value(:Function(out.(1)), name, at, p);
-				}
-				:braceOpen: {
-					out ::= mempool::[parser::Class]alloc_unhashed_t();
-					preparse_class(p, out.(0), name, template);
-					entry->set_nonvalue(:Class(out.(1)), name, at, p);
-				}
-				:colon: {
-					IF(template)
-						p.fail("Variables cannot be templated");
+			:parentheseOpen: {
+				out ::= mempool::[parser::Function]alloc_unhashed_t();
+				preparse_function(p, out.(0), name, template);
+				entry->set_value(:Function(out.(1)), name, at, p);
+			}
+			:braceOpen: {
+				out ::= mempool::[parser::Class]alloc_unhashed_t();
+				preparse_class(p, out.(0), name, template);
+				entry->set_nonvalue(:Class(out.(1)), name, at, p);
+			}
+			:colon: {
+				IF(template)
+					p.fail("Variables cannot be templated");
 
-					out ::= mempool::[parser::GlobalVariable]alloc_unhashed_t();
-					preparse_global_variable(p, out.(0), name);
-					entry->set_value(:Variable(out.(1)), name, at, p);
-				}
-				}
-			:Declaration:
-				SWITCH(kw ::= p.stype().Declaration)
-				{
-				:virtual, :abstract, :final:
-				{
-					out ::= mempool::[parser::Class]alloc_unhashed_t();
-					preparse_class(p, out.(0), name, template);
-					entry->set_nonvalue(:Class(out.(1)), name, at, p);
-				}
-				}
-			:BinaryOp:
-				SWITCH(p.stype().BinaryOp)
-				{
-				:minusGreater:
-				{
-					out ::= mempool::[parser::Class]alloc_unhashed_t();
-					preparse_class(p, out.(0), name, template);
-					entry->set_nonvalue(:Class(out.(1)), name, at, p);
-				}
-				}
+				out ::= mempool::[parser::GlobalVariable]alloc_unhashed_t();
+				preparse_global_variable(p, out.(0), name);
+				entry->set_value(:Variable(out.(1)), name, at, p);
+			}
+			:virtual, :abstract, :final:
+			{
+				out ::= mempool::[parser::Class]alloc_unhashed_t();
+				preparse_class(p, out.(0), name, template);
+				entry->set_nonvalue(:Class(out.(1)), name, at, p);
+			}
+			:minusGreater:
+			{
+				out ::= mempool::[parser::Class]alloc_unhashed_t();
+				preparse_class(p, out.(0), name, template);
+				entry->set_nonvalue(:Class(out.(1)), name, at, p);
+			}
 			}
 		}
-		:Punctuation:
-			SWITCH(p.stype().Punctuation)
-			{
-			:doubleColon:
-			{
-				IF(template)
-					p.fail("Namespaces cannot have templates");
-
-				p.next();
-				name ::= p.expect_p(:Identifier).Identifier;
-				global_decl_name ::= global_to_decl_name(name);
-				entry ::= scope->ensure(global_decl_name);
-				pentry ::= &entry->NonValue;
-
-				child_ns: scoper::Namespace *;// (NOINIT);
-
-				IF(pentry->Type == :Namespace)
-				{
-					// Merge / reuse existing namespace.
-					child_ns := pentry->Mem.Namespace.get();
-				} ELSE IF(pentry->Type == :Nil)
-				{
-					// Nil: insert new namespace.
-					ns_id: parser::NamespaceID := ##Namespaces;
-					ns_entry ::= &(Namespaces += ());
-					child_ns := ns_entry;
-					child_ns->Parent := Ns;
-					child_ns->Id := ns_id;
-					pentry->Type := :Namespace;
-					pentry->Mem := :Namespace(ns_id);
-					scope->Namespaces += (global_decl_name.V, ns_id);
-				} ELSE
-				{
-					p.fail("Symbol ", ident::get(name) ," redefined as namespace, was ", std::str::enum(pentry->Type));
-				}
-
-				IF(p.consume_s(:Punctuation(:braceOpen)))
-				{
-					WHILE(!p.consume_s(:Punctuation(:braceClose)))
-						preparse_ns_entry(p, child_ns, NULL);
-				} ELSE preparse_ns_entry(p, child_ns, NULL);
-			}
-			:parentheseOpen: {
-				at ::= p.progress();
-				out ::= mempool::[parser::Rawtype]alloc_unhashed_t();
-				preparse_rawtype(p, out.(0), template);
-				name ::= out.(0)->Name;
-				global_decl_name ::= global_to_decl_name(name);
-				entry ::= scope->ensure(global_decl_name);
-				entry->set_nonvalue(:Rawtype(out.(1)), name, at, p);
-			}
-			:bracketOpen: {
-				IF(template)
-					p.fail("already had a template declaration");
-				start ::= p.progress();
-				p.skip_nesting();
-				tpl ::= todo_token_span(start, p);
-				IF(##tpl == 2) tpl := NULL;
-				preparse_ns_entry(p, scope, tpl);
-			}
-			}
-		:Declaration:
+		:doubleColon:
 		{
+			IF(template)
+				p.fail("Namespaces cannot have templates");
+
+			p.next();
+			name ::= p.expect(:identifier).Identifier.Global;
+			global_decl_name ::= global_to_decl_name(name);
+			entry ::= scope->ensure(global_decl_name);
+			pentry ::= &entry->NonValue;
+
+			child_ns: scoper::Namespace *;// (NOINIT);
+
+			IF(pentry->Type == :Namespace)
+			{
+				// Merge / reuse existing namespace.
+				child_ns := pentry->Mem.Namespace.get();
+			} ELSE IF(pentry->Type == :Nil)
+			{
+				// Nil: insert new namespace.
+				ns_id: parser::NamespaceID := ##Namespaces;
+				ns_entry ::= &(Namespaces += ());
+				child_ns := ns_entry;
+				child_ns->Parent := Ns;
+				child_ns->Id := ns_id;
+				pentry->Type := :Namespace;
+				pentry->Mem := :Namespace(ns_id);
+				scope->Namespaces += (global_decl_name.V, ns_id);
+			} ELSE
+			{
+				p.fail("Symbol ", ident::get(name) ," redefined as namespace, was ", std::str::enum(pentry->Type));
+			}
+
+			IF(p.consume(:braceOpen))
+			{
+				WHILE(!p.consume(:braceClose))
+					preparse_ns_entry(p, child_ns, NULL);
+			} ELSE preparse_ns_entry(p, child_ns, NULL);
+		}
+		:parentheseOpen: {
 			at ::= p.progress();
-			decl ::= p.stype().Declaration;
+			out ::= mempool::[parser::Rawtype]alloc_unhashed_t();
+			preparse_rawtype(p, out.(0), template);
+			name ::= out.(0)->Name;
+			global_decl_name ::= global_to_decl_name(name);
+			entry ::= scope->ensure(global_decl_name);
+			entry->set_nonvalue(:Rawtype(out.(1)), name, at, p);
+		}
+		:bracketOpen: {
+			IF(template)
+				p.fail("already had a template declaration");
+			start ::= p.progress();
+			p.skip_nesting();
+			tpl ::= todo_token_span(start, p);
+			IF(##tpl == 2) tpl := NULL;
+			preparse_ns_entry(p, scope, tpl);
+		}
+		:enum: {
+			IF(template)
+				p.fail("Enums cannot be templated");
+
+			at ::= p.progress();
 			start ::= p.progress();
 			p.next();
-			SWITCH(decl)
+
+			name ::= p.expect(:identifier).Identifier.Global;
+			global_decl_name ::= global_to_decl_name(name);
+			entry ::= scope->ensure(global_decl_name);
+			out ::= mempool::[parser::Enum]alloc_unhashed_t();
+			entry->set_nonvalue(:Enum(out.(1)), name, at, p);
+			preparse_enum(p, out.(0), name);
+		}
+		:extern: {
+			IF(template)
+				p.fail("External symbols cannot be templated");
+
+			at ::= p.progress();
+			start ::= p.progress();
+			p.next();
+
+
+			linkname: Identifier (0);
+			IF(p.consume(:bracketOpen))
 			{
-			:enum: {
-				IF(template)
-					p.fail("Enums cannot be templated");
-
-				name ::= p.expect_p(:Identifier).Identifier;
-				global_decl_name ::= global_to_decl_name(name);
-				entry ::= scope->ensure(global_decl_name);
-				out ::= mempool::[parser::Enum]alloc_unhashed_t();
-				entry->set_nonvalue(:Enum(out.(1)), name, at, p);
-				preparse_enum(p, out.(0), name);
+				linkname := p.expect(:identifier).Identifier.Global;
+				p.expect(:bracketClose);
 			}
-			:extern: {
-				IF(template)
-					p.fail("External symbols cannot be templated");
 
 
-				linkname: Identifier (0);
-				IF(p.consume_s(:Punctuation(:bracketOpen)))
-				{
-					linkname := p.expect_p(:Identifier).Identifier;
-					p.expect_s(:Punctuation(:bracketClose));
-				}
+			start := p.progress();
+			name ::= p.expect(:identifier).Identifier.Global;
+			global_decl_name ::= global_to_decl_name(name);
+			entry ::= scope->ensure(global_decl_name);
+			
+			punct ::= p.type();
+			expect ::= tok::Type::FLAGS(:colon, :parentheseOpen);
+			IF!(expect >> U1 punct & (U4 punct < 64))
+				p.fail("expected ':' or '('");
 
-
-				start := p.progress();
-				name ::= p.expect_p(:Identifier).Identifier;
-				global_decl_name ::= global_to_decl_name(name);
-				entry ::= scope->ensure(global_decl_name);
-				punct ::= p.stype().Punctuation;
-				expect ::= tok::Punctuation::FLAGS(:colon, :parentheseOpen);
-				IF!(expect >> <U1>(punct) & (p.type() == :Punctuation))
-					p.fail("expected ':' or '('");
-
-				IF(punct == :colon)
-				{
-					p.next();
-					out ::= mempool::[parser::ExternVariable]alloc_unhashed_t();
-					out.(0)->Name := name;
-					type_start ::= p.progress();
-					p.skip_nesting_until(:semicolon);
-					type ::= type_token_span(type_start, p);
-					out.(0)->Type.Preparse := type;
-					entry->set_value(:ExternVariable(out.(1)), name, at, p);
-				} ELSE
-				{
-					out ::= mempool::[parser::ExternFunction]alloc_unhashed_t();
-					out.(0)->Name := name;
-					p.expect_s(:Punctuation(:parentheseOpen));
-					args_start ::= p.progress();
-					p.skip_until_nesting_ends();
-					args ::= args_token_span(args_start, p);
-					p.expect_s(:Punctuation(:parentheseClose));
-					out.(0)->Args := args;
-
-					type_start ::= p.progress();
-					p.skip_nesting_until(:semicolon);
-					rest ::= return_token_span(type_start, p, args);
-					out.(0)->Rest.Preparse := rest;
-
-					entry->set_value(:ExternFunction(out.(1)), name, at, p);
-				}
-				p.next(); // ;
-			}
-			:export: {
-				IF(template)
-					p.fail("Exported symbols cannot be templated");
-
-				link_name: rlc::Identifier;
-				IF(p.consume_s(:Punctuation(:bracketOpen)))
-				{
-					link_name := p.expect_p(:Identifier).Identifier;
-					p.expect_s(:Punctuation(:bracketClose));
-				}
-
-				start := p.progress();
-				name ::= p.expect_p(:Identifier).Identifier;
-				global_decl_name ::= global_to_decl_name(name);
-				entry ::= scope->ensure(global_decl_name);
-				punct ::= p.stype().Punctuation;
-				IF(p.type() != :Punctuation)
-					p.fail();
-
-				SWITCH(punct)
-				{
-				:colon: {
-					out ::= mempool::[parser::ExportVariable]alloc_unhashed_t();
-					out.(0)->LinkName := link_name;
-
-					preparse_global_variable(p, &out.(0)->Var, name);
-					entry->set_value(:ExportVariable(out.(1)), name, at, p);
-				}
-				:parentheseOpen: {
-					out ::= mempool::[parser::ExportFunction]alloc_unhashed_t();
-					out.(0)->LinkName := link_name;
-
-					preparse_function(p, &out.(0)->Fn, name, template);
-					entry->set_value(:ExportFunction(out.(1)), name, at, p);
-				}
-				DEFAULT: p.fail("expected ':' or '('");
-				}
-			}
-			:mask: {
-				name ::= p.expect_p(:Identifier).Identifier;
-				out ::= mempool::[parser::Mask]alloc_unhashed_t();
-				global_decl_name ::= global_to_decl_name(name);
-				entry ::= scope->ensure(global_decl_name);
+			IF(punct == :colon)
+			{
+				p.next();
+				out ::= mempool::[parser::ExternVariable]alloc_unhashed_t();
 				out.(0)->Name := name;
-				preparse_mask(p, out.(0), name);
-				entry->set_nonvalue(:Mask(out.(1)), name, at, p);
+				type_start ::= p.progress();
+				p.skip_nesting_until(:semicolon);
+				type ::= type_token_span(type_start, p);
+				out.(0)->Type.Preparse := type;
+				entry->set_value(:ExternVariable(out.(1)), name, at, p);
+			} ELSE
+			{
+				out ::= mempool::[parser::ExternFunction]alloc_unhashed_t();
+				out.(0)->Name := name;
+				p.expect(:parentheseOpen);
+				args_start ::= p.progress();
+				p.skip_until_nesting_ends();
+				args ::= args_token_span(args_start, p);
+				p.expect(:parentheseClose);
+				out.(0)->Args := args;
+
+				type_start ::= p.progress();
+				p.skip_nesting_until(:semicolon);
+				rest ::= return_token_span(type_start, p, args);
+				out.(0)->Rest.Preparse := rest;
+
+				entry->set_value(:ExternFunction(out.(1)), name, at, p);
 			}
-			:test: {
-				IF(template)
-					p.fail("Tests cannot be templated");
-				name ::= p.expect_s(:String(:StringQuote)).String;
-				p.skip_braces();
-				preparsedTests.register_test(scope, todo_token_span(start, p), name);
+			p.next(); // ;
+		}
+		:export: {
+			IF(template)
+				p.fail("Exported symbols cannot be templated");
+
+			at ::= p.progress();
+			start ::= p.progress();
+			p.next();
+
+
+			link_name: rlc::Identifier;
+			IF(p.consume(:bracketOpen))
+			{
+				link_name := p.expect(:identifier).Identifier.Global;
+				p.expect(:bracketClose);
 			}
-			:union: {
-				name ::= p.expect_p(:Identifier).Identifier;
-				global_decl_name ::= global_to_decl_name(name);
-				entry ::= scope->ensure(global_decl_name);
-				out ::= mempool::[parser::Union]alloc_unhashed_t();
-				preparse_union(p, out.(0), name, template);
-				entry->set_nonvalue(:Union(out.(1)), name, at, p);
+
+			start := p.progress();
+			name ::= p.expect(:identifier).Identifier.Global;
+			global_decl_name ::= global_to_decl_name(name);
+			entry ::= scope->ensure(global_decl_name);
+			
+			punct ::= p.type();
+			expect ::= tok::Type::FLAGS(:colon, :parentheseOpen);
+			IF!(expect >> U1 punct & (U4 punct < 64))
+				p.fail("expected ':' or '('");
+
+			SWITCH(punct)
+			{
+			:colon: {
+				out ::= mempool::[parser::ExportVariable]alloc_unhashed_t();
+				out.(0)->LinkName := link_name;
+
+				preparse_global_variable(p, &out.(0)->Var, name);
+				entry->set_value(:ExportVariable(out.(1)), name, at, p);
 			}
+			:parentheseOpen: {
+				out ::= mempool::[parser::ExportFunction]alloc_unhashed_t();
+				out.(0)->LinkName := link_name;
+
+				preparse_function(p, &out.(0)->Fn, name, template);
+				entry->set_value(:ExportFunction(out.(1)), name, at, p);
+			}
+			DEFAULT: p.fail("expected ':' or '('");
 			}
 		}
-		:AuxKeyword:
-			SWITCH(p.stype().AuxKeyword)
-			{
-			:type: {
-				at ::= p.progress(); p.next();
-				name ::= p.expect_p(:Identifier).Identifier;
+		:mask: {
+			at ::= p.progress();
+			start ::= p.progress();
+			p.next();
 
-				global_decl_name ::= global_to_decl_name(name);
-				entry ::= scope->ensure(global_decl_name);
-				out ::= mempool::[parser::Typedef]alloc_unhashed_t();
-				preparse_typedef(p, out.(0), name, template);
-				entry->set_nonvalue(:Typedef(out.(1)), name, at, p);
-			}
-			}
+			name ::= p.expect(:identifier).Identifier.Global;
+			out ::= mempool::[parser::Mask]alloc_unhashed_t();
+			global_decl_name ::= global_to_decl_name(name);
+			entry ::= scope->ensure(global_decl_name);
+			out.(0)->Name := name;
+			preparse_mask(p, out.(0), name);
+			entry->set_nonvalue(:Mask(out.(1)), name, at, p);
+		}
+		:test: {
+			IF(template)
+				p.fail("Tests cannot be templated");
+
+			start ::= p.progress();
+			p.next();
+
+
+			name ::= p.ext_payload_expect(:string_quote).String;
+			p.skip_braces();
+			preparsedTests.register_test(scope, todo_token_span(start, p), name);
+		}
+		:union: {
+			at ::= p.progress();
+			p.next();
+
+
+			name ::= p.expect(:identifier).Identifier.Global;
+			global_decl_name ::= global_to_decl_name(name);
+			entry ::= scope->ensure(global_decl_name);
+			out ::= mempool::[parser::Union]alloc_unhashed_t();
+			preparse_union(p, out.(0), name, template);
+			entry->set_nonvalue(:Union(out.(1)), name, at, p);
+		}
+		:type: {
+			p.next();
+
+			at ::= p.progress(); p.next();
+			name ::= p.expect(:identifier).Identifier.Global;
+
+			global_decl_name ::= global_to_decl_name(name);
+			entry ::= scope->ensure(global_decl_name);
+			out ::= mempool::[parser::Typedef]alloc_unhashed_t();
+			preparse_typedef(p, out.(0), name, template);
+			entry->set_nonvalue(:Typedef(out.(1)), name, at, p);
+		}
 		} CATCH(err: CHAR #*) {
 			p.fail("expected namespace entry: ", std::str::c(err[]));
 		}
@@ -591,26 +591,27 @@ INCLUDE "../../parser/ids.rl"
 	}
 
 	consume_vmode(p: parser::Parser &) parser::Class::DeclMode -- {
-		mode: parser::Class::DeclMode := :normal;
-
-		match ::= p.type() == :Declaration;
-		decl ::= p.stype().Declaration;
-		mask ::= tok::DeclarationKeyword::FLAGS(:abstract, :final, :virtual);
+		t ::= p.type();
+		mask ::= tok::Type::FLAGS(:abstract, :final, :virtual);
+		match ::= (U4 t < 64) & mask >> U1 t;
 
 		p.next_if(match);
 
-		// = 1 + index of the bit in the sequence.
-		mode := >POPCNT (  MASK(match) & (mask & (2 << <U1>(decl) -1))  );
-
-		= mode;
+		// map from token type to Class::DeclMode.
+		= >( MASK(match) & (U1 t - U1 tok::Type::abstract +1) );
 	}
 
 	extract_abstractness(p: parser::Parser &) parser::Abstractness {
-		mask ::= tok::DeclarationKeyword::FLAGS(:abstract, :final, :override, :virtual);
-		decl ::= p.stype().Declaration;
+		t ::= p.type();
+		mask ::= tok::Type::FLAGS(:abstract, :final, :virtual, :override);
+		match ::= (U4 t < 64) & mask >> U1 t;
+
+		p.next_if(match);
+
+		// map from token type to parser::Abstractness.
 		p.next();
 
-		= >POPCNT (  mask & (2 << <U1>(decl) -1)  );
+		= >(  MASK(match) & (U1 t - U1 tok::Type::abstract +1)  );
 	}
 
 	parser_from_span(span: parser::TokenSpan#&) parser::Parser --
@@ -779,7 +780,7 @@ INCLUDE "../../parser/ids.rl"
 
 		// Inheritance.
 		inheritance: parser::TokenSpan;
-		IF(p.consume_s(:BinaryOp(:minusGreater)))
+		IF(p.consume(:minusGreater))
 		{
 			_: parser::Trace(&p, "class inheritance");
 
@@ -790,15 +791,15 @@ INCLUDE "../../parser/ids.rl"
 
 		out->Inheritance := inheritance;
 
-		IF(p.consume_s(:Punctuation(:semicolon)))
+		IF(p.consume(:semicolon))
 			RETURN;
 
-		p.expect_s(:Punctuation(:braceOpen));
+		p.expect(:braceOpen);
 
 		_: parser::Trace(&p, "class");
 
 		vis: rlc::Visibility := :public;
-		WHILE(!p.consume_s(:Punctuation(:braceClose)))
+		WHILE(!p.consume(:braceClose))
 			preparse_member(p, alloc.Ms, &out->Ctors, &out->Ops, NULL, :none, &vis, FALSE,
 				Members::FLAGS(:Constructors, :Fields, :Functions, :Types));
 
@@ -813,7 +814,7 @@ INCLUDE "../../parser/ids.rl"
 		out->Templates := template;
 		out->File := p.File;
 
-		p.expect_s(:Punctuation(:parentheseOpen));
+		p.expect(:parentheseOpen);
 		start ::= p.progress();
 		cls ::= p.skip_until_nesting_ends_or(:comma);
 		out->Size := expression_token_span(start, p);
@@ -823,23 +824,24 @@ INCLUDE "../../parser/ids.rl"
 			start := p.progress();
 			p.skip_until_nesting_ends();
 			out->Alignment := expression_token_span(start, p);
-			p.expect_s(:Punctuation(:parentheseClose));
+			p.expect(:parentheseClose);
 		}
 
-		local_name ::= p.payload().Identifier.FileLocal;
-		out->Name := p.expect_p(:Identifier).Identifier;
+		name ::= p.expect(:identifier).Identifier;
+		local_name ::= name.FileLocal;
+		out->Name := name.Global;
 
-		IF(p.consume_s(:Punctuation(:semicolon)))
+		IF(p.consume(:semicolon))
 			RETURN local_name;
 
 		_: parser::Trace(&p, "rawtype");
 
-		p.expect_s(:Punctuation(:braceOpen));
+		p.expect(:braceOpen);
 
 		alloc ::= alloc_members(&out->Members, &out->Ops, &out->Ctors, TRUE);
 
 		vis: Visibility := :public;
-		WHILE(!p.consume_s(:Punctuation(:braceClose)))
+		WHILE(!p.consume(:braceClose))
 			preparse_member(p, alloc.Ms, &out->Ctors, &out->Ops, NULL, :none, &vis, FALSE,
 				Members::FLAGS(:Constructors, :Functions, :Types));
 
@@ -850,9 +852,9 @@ INCLUDE "../../parser/ids.rl"
 
 	preparse_enum(p: parser::Parser &, out: parser::Enum \, name: Identifier) VOID
 	{
-		p.expect_s(:Punctuation(:braceOpen));
+		p.expect(:braceOpen);
 
-		IF(p.consume_s(:Punctuation(:braceClose)))
+		IF(p.consume(:braceClose))
 			RETURN;
 
 		_: parser::Trace(&p, "enum");
@@ -871,19 +873,17 @@ INCLUDE "../../parser/ids.rl"
 			IF(out->TruthyFields && entry_val >= 64)
 				p.fail("An enum with '?'-tagged fields must not have more than 64 entries");
 
-			IF(p.consume_s(:PrefixOrBinaryOp(:asterisk)))
+			IF(p.consume(:asterisk))
 			{
 				IF(out->DefaultField != -1)
 					p.fail_before("Only one field can be tagged '*'");
 				out->DefaultField := entry_val;
 			}
 
-			IF(p.consume_s(:PostfixOp(:questionMark)))
-				out->TruthyFields |= 1 << entry_val;
+			out->TruthyFields |= U8 BOOL p.consume(:questionMark) << entry_val;
 
-			global_name ::= p.stype().Identifier;
-			local_id ::= p.payload_expect_p(:Identifier).Identifier.FileLocal;
-			dedup_id ::= local_to_decl_name(local_id, global_name);
+			ident ::= p.expect(:identifier).Identifier;
+			dedup_id ::= local_to_decl_name(ident);
 
 			main_entry ::= &alloc.Ms->ensure(dedup_id)->Value;
 			IF(main_entry->Type)
@@ -892,12 +892,11 @@ INCLUDE "../../parser/ids.rl"
 			main_entry->Visibility := :public;
 			main_entry->Entry := :EnumConstant(entry_val, dedup_id);
 
-			WHILE(p.consume_s(:Punctuation(:colonEqual)))
+			WHILE(p.consume(:colonEqual))
 			{
 				at ::= p.progress();
-				alias_global_name ::= p.stype().Identifier;
-				alias_local_id ::= p.payload_expect_p(:Identifier).Identifier.FileLocal;
-				dedup_alias_id ::= local_to_decl_name(alias_local_id, alias_global_name);
+				alias ::= p.expect(:identifier).Identifier;
+				dedup_alias_id ::= local_to_decl_name(alias);
 
 				alias_entry ::= &alloc.Ms->ensure(dedup_alias_id)->Value;
 				IF(alias_entry->Type)
@@ -906,9 +905,9 @@ INCLUDE "../../parser/ids.rl"
 				alias_entry->Visibility := :public;
 				alias_entry->Entry := :EnumConstant(entry_val, dedup_alias_id);
 			}
-		} FOR(p.consume_s(:Punctuation(:comma)); ++entry_val)
+		} FOR(p.consume(:comma); ++entry_val)
 
-		p.expect_s(:Punctuation(:braceClose));
+		p.expect(:braceClose);
 
 		shrink_members(alloc.Ms, NULL, NULL, alloc.Save);
 	}
@@ -928,49 +927,48 @@ INCLUDE "../../parser/ids.rl"
 
 		alloc ::= alloc_members(&out->Members, NULL, NULL, FALSE);
 
-		p.expect_s(:Punctuation(:braceOpen));
+		p.expect(:braceOpen);
 
 		_: parser::Trace(&p, "union");
 
 
-		FOR(field_idx ::= 0; !p.match_s(0, :Punctuation(:braceClose)); field_idx++)
+		FOR(field_idx ::= 0; !p.match(0, :braceClose); field_idx++)
 		{
 			at ::= p.progress();
-			IF(p.consume_s(:PrefixOrBinaryOp(:asterisk)))
+			IF(p.consume(:asterisk))
 			{
 				IF(out->DefaultField != -1)
 					p.fail_before("Only one field can be tagged '*'");
 				out->DefaultField := field_idx;
 			}
 
-			IF(p.consume_s(:PrefixOrPostfixOp(:exclamationMark)))
+			IF(p.consume(:exclamationMark))
 			{
 				IF(out->ValueOfField != -1)
 					p.fail_before("Only one field can be tagged '!'");
 				out->ValueOfField := field_idx;
 			}
 
-			IF(p.consume_s(:PostfixOp(:questionMark)))
-				out->TruthyFields |= 1 << field_idx;
+			out->TruthyFields |= U8 BOOL p.consume(:questionMark) << field_idx;
 
-			local_name ::= p.payload().Identifier.FileLocal;
-			name ::= p.expect_p(:Identifier).Identifier;
-			IF(p.consume_s(:Punctuation(:semicolon)))
-				CONTINUE;
+			ident ::= p.expect(:identifier).Identifier;
+			name ::= ident.Global;
+			IF(p.consume(:semicolon))
+				CONTINUE; // TODO: check, this seems to be ignoring symbolic fields entirely.
 
-			p.expect_s(:Punctuation(:colon));
+			p.expect(:colon);
 			type_entry ::= mempool::[parser::UnionField]alloc_unhashed_t();
 			type_start ::= p.progress();
 			p.skip_nesting_until(:semicolon);
 			*type_entry.(0) := :Preparse(type_token_span(type_start, p));
-			p.expect_s(:Punctuation(:semicolon));
+			p.expect(:semicolon);
 
-			decl_name ::= local_to_decl_name(local_name, name);
+			decl_name ::= local_to_decl_name(ident);
 
 			entry ::= alloc.Ms->ensure(decl_name);
 			entry->set_value(name, at, p, (:public, :UnionField(type_entry.(1))));
 		}
-		p.expect_s(:Punctuation(:braceClose));
+		p.expect(:braceClose);
 
 		shrink_members(alloc.Ms, NULL, NULL, alloc.Save);
 	}
@@ -982,11 +980,11 @@ INCLUDE "../../parser/ids.rl"
 
 		_: parser::Trace(&p, "mask");
 
-		p.expect_s(:Punctuation(:braceOpen));
+		p.expect(:braceOpen);
 
 		alloc ::= alloc_members(&out->Members, &out->Ops, NULL, FALSE);
 		vis: Visibility := :public;
-		WHILE(!p.consume_s(:Punctuation(:braceClose)))
+		WHILE(!p.consume(:braceClose))
 			preparse_member(p, alloc.Ms, NULL, &out->Ops, NULL, :none, &vis, FALSE,
 				Members::FLAGS(:Functions));
 		shrink_members(alloc.Ms, &out->Ops, NULL, alloc.Save);
@@ -1014,11 +1012,11 @@ INCLUDE "../../parser/ids.rl"
 		out->File := p.File;
 		out->Templates := :Preparse(template);
 
-		p.expect_s(:Punctuation(:parentheseOpen));
+		p.expect(:parentheseOpen);
 		args_start ::= p.progress();
 		p.skip_until_nesting_ends();
 		args ::= args_token_span(args_start, p);
-		p.expect_s(:Punctuation(:parentheseClose));
+		p.expect(:parentheseClose);
 		out->Args := :Preparse(args);
 
 		out->Return.Preparse := skip_function_return_type(p, args);
@@ -1030,21 +1028,20 @@ INCLUDE "../../parser/ids.rl"
 	{
 		ret: parser::DefinitionSymbolConstant (NOINIT);
 
-		p.expect_s(:Punctuation(:colon));
-		global_name ::= p.stype().Identifier;
-		IF[name](pl ::= p.payload_consume_p(:Identifier))
+		p.expect(:colon);
+		IF[name](pl ::= p.payload_consume(:identifier))
 		{
-			ret.Name := :Identifier(local_to_decl_name(pl->Identifier.FileLocal, global_name));
+			ret.Name := :Identifier(local_to_decl_name(pl->Identifier));
 		} ELSE
 		{
-			STATIC specials: {TAGGED tok::Type, parser::SpecialName}#[?](
-				(:BinaryOp(:less), :less),
-				(:BinaryOp(:lessGreater), :lessGreater),
-				(:BinaryOp(:greater), :greater),
-				(:PrefixOrPostfixOp(:exclamationMark), :exclamationMark),
-				(:PostfixOp(:questionMark), :questionMark));
+			STATIC specials: {tok::Type, parser::SpecialName}#[?](
+				:less: :less,
+				:lessGreater: :lessGreater,
+				:greater: :greater,
+				:exclamationMark: :exclamationMark,
+				:questionMark: :questionMark);
 			FOR(specials)
-				IF(p.consume_s(IT.(0)))
+				IF(p.consume(IT.(0)))
 				{
 					ret.Name := :Special(IT.(1));
 					BREAK [name];
@@ -1053,7 +1050,7 @@ INCLUDE "../../parser/ids.rl"
 			p.fail("Expected symbolic constant name");
 		}
 
-		IF(p.consume_s(:BinaryOp(:dot)))
+		IF(p.consume(:dot))
 		{
 			tpl_start ::= p.progress();
 			p.skip_nesting_until(delim);
@@ -1061,7 +1058,7 @@ INCLUDE "../../parser/ids.rl"
 		} ELSE
 		{
 			ret.Template := NULL;
-			IF!(p.match_s(0, :Punctuation(delim)))
+			IF!(p.match(0, delim))
 				p.fail("Expected punctuation: ", std::str::enum(delim));
 		}
 
@@ -1073,22 +1070,22 @@ INCLUDE "../../parser/ids.rl"
 		_: parser::Trace(&p, "global variable");
 
 		out->Name := name;
-		p.expect_s(:Punctuation(:colon));
+		p.expect(:colon);
 
 		alignment: parser::ExpressionID;
-		IF(p.consume_s(:Punctuation(:at)))
+		IF(p.consume(:at))
 		{
-			p.expect_s(:Punctuation(:parentheseOpen));
+			p.expect(:parentheseOpen);
 			align_start ::= p.progress();
 			p.skip_until_nesting_ends();
 			alignment := expression_token_span(align_start, p);
-			p.expect_s(:Punctuation(:parentheseClose));
+			p.expect(:parentheseClose);
 		}
 		out->Alignment := alignment;
 
 		type_start ::= p.progress();
 		// If the type is a function pointer.
-		IF(p.match_s(0, :Punctuation(:parentheseOpen)))
+		IF(p.match(0, :parentheseOpen))
 			p.skip_nesting(); // Skip the function signature.
 
 		after_type ::= p.skip_nesting_until(:colonEqual, :parentheseOpen, :semicolon);
@@ -1100,7 +1097,7 @@ INCLUDE "../../parser/ids.rl"
 		p.skip_nesting_until(:semicolon);
 		out->Initialiser := expression_token_span(v_start, p);
 
-		p.expect_s(:Punctuation(:semicolon));
+		p.expect(:semicolon);
 	}
 
 	preparse_typedef(
@@ -1111,7 +1108,7 @@ INCLUDE "../../parser/ids.rl"
 	{
 		_: parser::Trace(&p, "typedef");
 
-		p.expect_s(:Punctuation(:colonEqual));
+		p.expect(:colonEqual);
 
 		type_start ::= p.progress();
 		p.skip_nesting_until(:semicolon);
@@ -1152,11 +1149,10 @@ INCLUDE "../../parser/ids.rl"
 	}
 
 	local_to_decl_name(
-		name_local: rlc::FileLocalIdentifier,
-		name_global: rlc::Identifier) rlc::FileDeclIdentifier --
+		name: tok::IdPayload) rlc::FileDeclIdentifier --
 	{
 		decl_count: U2 * := &LocalDecls;
-		dedup_id: U2 * := &LocalDeclLut[name_local.V].V;
+		dedup_id: U2 * := &LocalDeclLut[name.FileLocal.V].V;
 
 		old ::= *dedup_id;
 		count ::= *decl_count;
@@ -1166,7 +1162,7 @@ INCLUDE "../../parser/ids.rl"
 		*decl_count := count;
 		*dedup_id := new;
 
-		GlobalToLocalDeclLut[name_global.V] := new;
+		GlobalToLocalDeclLut[name.Global.V] := new;
 
 		= new;
 	}
@@ -1192,11 +1188,12 @@ INCLUDE "../../parser/ids.rl"
 
 		TRY SWITCH(p.type())
 		{
-		:Identifier: {
+		:identifier: {
 			at ::= p.progress();
-			name ::= p.stype().Identifier;
-			name_local ::= p.payload().Identifier.FileLocal;
-			name_local_decl ::= local_to_decl_name(name_local, name);
+			ident ::= p.payload().Identifier;
+			name ::= ident.Global;
+			name_local ::= ident.FileLocal;
+			name_local_decl ::= local_to_decl_name(ident);
 
 			p.next();
 
@@ -1205,491 +1202,450 @@ INCLUDE "../../parser/ids.rl"
 
 			SWITCH(p.type())
 			{
-			:Punctuation:
-				SWITCH(p.stype().Punctuation)
+			:parentheseOpen: {
+				fn: parser::Function *;// (NOINIT);
+				IF(attr == :static)
 				{
-				:parentheseOpen: {
-					fn: parser::Function *;// (NOINIT);
-					IF(attr == :static)
-					{
-						sfn ::= mempool::[parser::Function]alloc_unhashed_t();
-						fn := sfn.(0);
+					sfn ::= mempool::[parser::Function]alloc_unhashed_t();
+					fn := sfn.(0);
 
-						entry->set_value(name, at, p, (*vis, :StaticMemberFunction(sfn.(1))));
-					} ELSE
-					{
-						mfn ::= mempool::[parser::MemberFunction]alloc_unhashed_t();
-						fn := &mfn.(0)->Fn;
-						mfn.(0)->Abstractness := :none;
-
-						entry->set_value(name, at, p, (*vis, :MemberFunction(mfn.(1))));
-					}
-					preparse_function(p, fn, name, template);
-				}
-				:braceOpen: {
-					IF(attr) p.fail_pos(at, "must not have an attribute");
-
-					class ::= mempool::[parser::Class]alloc_unhashed_t();
-					preparse_class(p, class.(0), name, template);
-					entry->set_nonvalue(name, at, p, (*vis, :Class(class.(1)), class.(0)->Members));
-				}
-				:colon: {
-					IF(attr == :maybeIsolated) p.fail("must not have #? attribute");
-					IF(template) p.fail("Variables cannot be templated");
-
-					p.next();
-
-					alignment: parser::ExpressionID;
-					IF(p.consume_s(:Punctuation(:at)))
-					{
-						p.expect_s(:Punctuation(:parentheseOpen));
-						align_start ::= p.progress();
-						p.skip_until_nesting_ends();
-						alignment := expression_token_span(align_start, p);
-						p.expect_s(:Punctuation(:parentheseClose));
-					}
-
-					type_start ::= p.progress();
-					IF(p.match_s(0, :Punctuation(:parentheseOpen)))
-						p.skip_parentheses();
-					p.skip_nesting_until(:parentheseOpen, :semicolon, :colonEqual);
-					type_span ::= type_token_span(type_start, p);
-
-					IF(attr == :static)
-					{
-						field ::= mempool::[parser::GlobalVariable]alloc_unhashed_t();
-						field.(0)->Name := name;
-						field.(0)->Alignment := alignment;
-						field.(0)->Type := :Preparse(type_span);
-
-						p.consume_s(:Punctuation(:colonEqual));
-						start_init ::= p.progress();
-						p.skip_nesting_until(:semicolon);
-						field.(0)->Initialiser := expression_token_span(start_init, p);
-
-						entry->set_value(name, at, p, (*vis, :StaticField(field.(1))));
-					} ELSE
-					{
-						field ::= mempool::[parser::Field]alloc_unhashed_t();
-						field.(0)->Name := name;
-						field.(0)->Location := p.at_pos(at);
-						field.(0)->Alignment := alignment;
-						field.(0)->Isolated := attr == :isolated;
-						field.(0)->Index := scope->Fields++;
-						field.(0)->Type := :Preparse(type_span);
-
-						entry->set_value(name, at, p, (*vis, :Field(field.(1))));
-					}
-
-					p.expect_s(:Punctuation(:semicolon));
-				}
-				:semicolon: // Name; fields.
+					entry->set_value(name, at, p, (*vis, :StaticMemberFunction(sfn.(1))));
+				} ELSE
 				{
-					IF(attr == :maybeIsolated) p.fail("must not have #? attribute");
-					IF(template) p.fail("Variables cannot be templated");
+					mfn ::= mempool::[parser::MemberFunction]alloc_unhashed_t();
+					fn := &mfn.(0)->Fn;
+					mfn.(0)->Abstractness := :none;
 
-					type_span ::= type_token_span(at, p);
-
-					IF(attr == :static)
-					{
-						field ::= mempool::[parser::GlobalVariable]alloc_unhashed_t();
-						field.(0)->Name := name;
-						field.(0)->Alignment := NULL;
-						field.(0)->Type := :Preparse(type_span);
-
-						field.(0)->Initialiser := NULL;
-
-						entry->set_value(name, at, p, (*vis, :StaticField(field.(1))));
-					} ELSE
-					{
-						field ::= mempool::[parser::Field]alloc_unhashed_t();
-						field.(0)->Name := name;
-						field.(0)->Location := p.at_pos(at);
-						field.(0)->Alignment := NULL;
-						field.(0)->Isolated := attr == :isolated;
-						field.(0)->Index := scope->Fields++;
-						field.(0)->Type := :Preparse(type_span);
-
-						entry->set_value(name, at, p, (*vis, :Field(field.(1))));
-					}
-
-					p.expect_s(:Punctuation(:semicolon));
+					entry->set_value(name, at, p, (*vis, :MemberFunction(mfn.(1))));
 				}
-				}
-			:Declaration:
-				SWITCH(kw ::= p.stype().Declaration)
+				preparse_function(p, fn, name, template);
+			}
+			:braceOpen: {
+				IF(attr) p.fail_pos(at, "must not have an attribute");
+
+				class ::= mempool::[parser::Class]alloc_unhashed_t();
+				preparse_class(p, class.(0), name, template);
+				entry->set_nonvalue(name, at, p, (*vis, :Class(class.(1)), class.(0)->Members));
+			}
+			:colon: {
+				IF(attr == :maybeIsolated) p.fail("must not have #? attribute");
+				IF(template) p.fail("Variables cannot be templated");
+
+				p.next();
+
+				alignment: parser::ExpressionID;
+				IF(p.consume(:at))
 				{
-				:virtual, :abstract, :final:
-				{
-					IF(attr) p.fail("must not have an attribute");
+					p.expect(:parentheseOpen);
+					align_start ::= p.progress();
+					p.skip_until_nesting_ends();
+					alignment := expression_token_span(align_start, p);
+					p.expect(:parentheseClose);
+				}
 
-					class ::= mempool::[parser::Class]alloc_unhashed_t();
-					preparse_class(p, class.(0), name, template);
-					entry->set_nonvalue(name, at, p, (*vis, :Class(class.(1)), class.(0)->Members));
-				}
-				}
-			:BinaryOp:
-				SWITCH(p.stype().BinaryOp)
-				{
-				:minusGreater:
-				{
-					IF(attr) p.fail("must not have an attribute");
+				type_start ::= p.progress();
+				IF(p.match(0, :parentheseOpen))
+					p.skip_parentheses();
+				p.skip_nesting_until(:parentheseOpen, :semicolon, :colonEqual);
+				type_span ::= type_token_span(type_start, p);
 
-					class ::= mempool::[parser::Class]alloc_unhashed_t();
-					preparse_class(p, class.(0), name, template);
-					entry->set_nonvalue(name, at, p, (*vis, :Class(class.(1)), class.(0)->Members));
+				IF(attr == :static)
+				{
+					field ::= mempool::[parser::GlobalVariable]alloc_unhashed_t();
+					field.(0)->Name := name;
+					field.(0)->Alignment := alignment;
+					field.(0)->Type := :Preparse(type_span);
+
+					p.consume(:colonEqual);
+					start_init ::= p.progress();
+					p.skip_nesting_until(:semicolon);
+					field.(0)->Initialiser := expression_token_span(start_init, p);
+
+					entry->set_value(name, at, p, (*vis, :StaticField(field.(1))));
+				} ELSE
+				{
+					field ::= mempool::[parser::Field]alloc_unhashed_t();
+					field.(0)->Name := name;
+					field.(0)->Location := p.at_pos(at);
+					field.(0)->Alignment := alignment;
+					field.(0)->Isolated := attr == :isolated;
+					field.(0)->Index := scope->Fields++;
+					field.(0)->Type := :Preparse(type_span);
+
+					entry->set_value(name, at, p, (*vis, :Field(field.(1))));
 				}
+
+				p.expect(:semicolon);
+			}
+			:semicolon: // Name; fields.
+			{
+				IF(attr == :maybeIsolated) p.fail("must not have #? attribute");
+				IF(template) p.fail("Variables cannot be templated");
+
+				type_span ::= type_token_span(at, p);
+
+				IF(attr == :static)
+				{
+					field ::= mempool::[parser::GlobalVariable]alloc_unhashed_t();
+					field.(0)->Name := name;
+					field.(0)->Alignment := NULL;
+					field.(0)->Type := :Preparse(type_span);
+
+					field.(0)->Initialiser := NULL;
+
+					entry->set_value(name, at, p, (*vis, :StaticField(field.(1))));
+				} ELSE
+				{
+					field ::= mempool::[parser::Field]alloc_unhashed_t();
+					field.(0)->Name := name;
+					field.(0)->Location := p.at_pos(at);
+					field.(0)->Alignment := NULL;
+					field.(0)->Isolated := attr == :isolated;
+					field.(0)->Index := scope->Fields++;
+					field.(0)->Type := :Preparse(type_span);
+
+					entry->set_value(name, at, p, (*vis, :Field(field.(1))));
 				}
+
+				p.expect(:semicolon);
+			}
+			:virtual, :abstract, :final:
+			{
+				IF(attr) p.fail("must not have an attribute");
+
+				class ::= mempool::[parser::Class]alloc_unhashed_t();
+				preparse_class(p, class.(0), name, template);
+				entry->set_nonvalue(name, at, p, (*vis, :Class(class.(1)), class.(0)->Members));
+			}
+			:minusGreater:
+			{
+				IF(attr) p.fail("must not have an attribute");
+
+				class ::= mempool::[parser::Class]alloc_unhashed_t();
+				preparse_class(p, class.(0), name, template);
+				entry->set_nonvalue(name, at, p, (*vis, :Class(class.(1)), class.(0)->Members));
+			}
 			}
 		}
-		:Punctuation:
-			SWITCH(p.stype().Punctuation)
+		:parentheseOpen: {
+			IF(attr) p.fail("must not have an attribute");
+
+			at ::= p.progress();
+
+			rawtype ::= mempool::[parser::Rawtype]alloc_unhashed_t();
+			lname ::= preparse_rawtype(p, rawtype.(0), template);
+			gname ::= rawtype.(0)->Name;
+			entry ::= scope->ensure(local_to_decl_name((gname, lname)));
+			entry->set_nonvalue(gname, at, p, (*vis, :Rawtype(rawtype.(1)), rawtype.(0)->Members));
+		}
+		:bracketOpen: {
+			IF(template) p.fail("already had a template declaration");
+			IF(attr) p.fail("templates must come before the attribute");
+
+			start ::= p.progress();
+			p.skip_nesting();
+			tpl ::= todo_token_span(start, p);
+			IF(##tpl == 2) tpl := NULL;
+			preparse_member(p, scope, ctors, ops, tpl, attr, vis, novis, allowed);
+		}
+		:colon: { // :named{} ctor
+			IF(attr) p.fail("must not have an attribute");
+
+			at ::= p.progress();
+
+			sym ::= preparse_symbolic_constant(p, :braceOpen);
+			p.expect(:braceOpen);
+			args_start ::= p.progress();
+			p.skip_until_nesting_ends();
+			args ::= args_token_span(args_start, p);
+			p.expect(:braceClose);
+
+			rest_start ::= p.progress();
+			p.skip_nesting_until(:semicolon, :braceOpen);
+			rest ::= todo_token_span(rest_start, p);
+
+			body_start ::= p.progress();
+			p.skip_nesting_until_after(:semicolon, :braceClose);
+			body ::= body_token_span(body_start, p, args);
+
+			ctors->register_named_ctor(sym, args, rest, template, at, p);
+		}
+		:braceOpen: { // {} ctor
+			IF(attr) p.fail("must not have an attribute");
+
+			at ::= p.progress(); p.next();
+
+			special: parser::SpecialCtors (BARE);
+
+			isCustom ::= FALSE;
+			custom_args: parser::ArgsID;
+			special_arg_name: FileLocalIdentifier;
+
+			mask ::= tok::Type::FLAGS(:bare, :null);
+			kw ::= p.type();
+			IF((U4 kw < 64) && mask & 1 << U1 kw)
 			{
-			:parentheseOpen: {
-				IF(attr) p.fail("must not have an attribute");
-
-				at ::= p.progress();
-
-				rawtype ::= mempool::[parser::Rawtype]alloc_unhashed_t();
-				lname ::= preparse_rawtype(p, rawtype.(0), template);
-				gname ::= rawtype.(0)->Name;
-				entry ::= scope->ensure(local_to_decl_name(lname, gname));
-				entry->set_nonvalue(gname, at, p, (*vis, :Rawtype(rawtype.(1)), rawtype.(0)->Members));
+				p.next();
+				// (.REF A): = index of the bit in the sequence.
+				special := > POPCNT (mask & (1 << U1 kw -1));
+			} ELSE IF(p.consume(:tripleDot))
+			{
+				special := :Structure;
+			} ELSE IF(p.consume(:doubleAmp))
+			{
+				IF(v ::= p.payload_consume(:identifier))
+					special_arg_name := v->Identifier.FileLocal;
+				special := :Move;
+			} ELSE IF(p.consume_2(:hash, :amp))
+			{
+				IF(v ::= p.payload_consume(:identifier))
+					special_arg_name := v->Identifier.FileLocal;
+				special := :Copy;
+			} ELSE IF(p.match(0, :braceClose))
+			{
+				special := :Default;
+			} ELSE {
+				args_start ::= p.progress();
+				p.skip_nesting_until(:braceClose);
+				custom_args := args_token_span(args_start, p);
+				isCustom := TRUE;
 			}
-			:bracketOpen: {
-				IF(template) p.fail("already had a template declaration");
-				IF(attr) p.fail("templates must come before the attribute");
 
-				start ::= p.progress();
-				p.skip_nesting();
-				tpl ::= todo_token_span(start, p);
-				IF(##tpl == 2) tpl := NULL;
-				preparse_member(p, scope, ctors, ops, tpl, attr, vis, novis, allowed);
+			IF(!isCustom && template)
+				p.fail_pos(at, std::str::enum(special), " constructors cannot be templated");
+
+			p.expect(:braceClose);
+			rest_start ::= p.progress();
+			p.skip_nesting_until(:semicolon, :braceOpen);
+			rest ::= todo_token_span(rest_start, p);
+
+			body_start ::= p.progress();
+			p.skip_nesting_until_after(:semicolon, :braceClose);
+			IF(isCustom)
+			{
+				body ::= body_token_span(body_start, p, custom_args);
+				ctors->register_custom_ctor(custom_args, rest, body, template, at, p);
 			}
-			:colon: { // :named{} ctor
-				IF(attr) p.fail("must not have an attribute");
+			ELSE
+			{
+				body ::= special_ctor_body_token_span(body_start, p, special_arg_name);
+				ctors->register_special_ctor(special, rest, body, at, p);
+			}
+		}
+		:hash: {
+			IF(attr) p.fail();
+			p.next();
 
-				at ::= p.progress();
+			IF(p.consume(:questionMark))
+				attr := :maybeIsolated;
+			ELSE
+				attr := :isolated;
 
-				sym ::= preparse_symbolic_constant(p, :braceOpen);
-				p.expect_s(:Punctuation(:braceOpen));
+			preparse_member(p, scope, ctors, ops, template, attr, vis, novis, allowed);
+		}
+		:enum: {
+			IF(attr) p.fail("must not have an attribute");
+			IF(template) p.fail("Enums cannot be templated");
+
+			at ::= p.progress();
+			p.next();
+
+			ident ::= p.expect(:identifier).Identifier;
+			global_name ::= ident.Global;
+			decl_name ::= local_to_decl_name(ident);
+			entry ::= scope->ensure(decl_name);
+			def ::= mempool::[parser::Enum]alloc_unhashed_t();
+			entry->set_nonvalue(global_name, at, p, (*vis, :Enum(def.(1)), def.(0)->Members));
+			preparse_enum(p, def.(0), global_name);
+		}
+		:mask: {
+			IF(attr) p.fail("must not have an attribute");
+
+			at ::= p.progress();
+			p.next();
+
+			ident ::= p.expect(:identifier).Identifier;
+			global_name ::= ident.Global;
+			decl_name ::= local_to_decl_name(ident);
+			entry ::= scope->ensure(decl_name);
+			def ::= mempool::[parser::Mask]alloc_unhashed_t();
+			entry->set_nonvalue(global_name, at, p, (*vis, :Mask(def.(1)), def.(0)->Members));
+			preparse_mask(p, def.(0), global_name);
+		}
+		:union: {
+			IF(attr) p.fail("must not have an attribute");
+
+			at ::= p.progress();
+			p.next();
+
+			ident ::= p.expect(:identifier).Identifier;
+			global_name ::= ident.Global;
+			decl_name ::= local_to_decl_name(ident);
+			entry ::= scope->ensure(decl_name);
+			def ::= mempool::[parser::Union]alloc_unhashed_t();
+			entry->set_nonvalue(global_name, at, p, (*vis, :Union(def.(1)), def.(0)->Members));
+			preparse_union(p, def.(0), global_name, template);
+		}
+		:destructor: {
+			IF(template) p.fail("Destructors cannot be templated");
+			IF(attr) p.fail("must not have an attribute");
+
+			IF(ctors->Destructor)
+				p.fail("redefinition of destructor");
+
+			at ::= p.progress();
+			p.next();
+
+			inline ::= p.consume(:doubleMinus) || p.consume(:inline);
+
+			body_start ::= p.progress();
+			p.skip_braces();
+			body ::= body_token_span(body_start, p, NULL);
+
+			ctors->Destructor := :a( p.at_pos(at), inline, body );
+		}
+		:public, :protected, :private: {
+			IF(novis) p.fail("No visibility specifier allowed here");
+			t ::= p.type();
+			p.next();
+			new_vis: Visibility := :public;
+			new_vis := t == :private ?? Visibility::private : new_vis;
+			new_vis := t == :protected ?? Visibility::protected : new_vis;
+			IF(p.consume(:colon))
+				*vis := new_vis;
+			ELSE { vis := &new_vis; novis := TRUE; }
+
+			preparse_member(p, scope, ctors, ops, template, attr, vis, novis, allowed);
+		}
+		:static: {
+			IF(attr != :none) p.fail("duplicate attribute");
+			attr := :static;
+			p.next();
+
+			preparse_member(p, scope, ctors, ops, template, attr, vis, novis, allowed);
+		}
+		:abstract, :override, :final, :virtual: {
+			IF(attr == :static) p.fail("cannot have abstractness on a static member");
+			at ::= p.progress();
+			abst ::= extract_abstractness(p);
+			ident ::= p.expect(:identifier).Identifier;
+			name ::= ident.Global;
+			name_decl ::= local_to_decl_name(ident);
+
+			out ::= mempool::[parser::MemberFunction]alloc_unhashed_t();
+			fn ::= &out.(0)->Fn;
+			out.(0)->Abstractness := abst;
+
+			args ::= preparse_function_internal(p, fn, name, template);
+			IF(abst == :abstract)
+			{
+				p.expect(:semicolon);
+				fn->BodyType := :none;
+			} ELSE
+			{
+				(fn->BodyType, fn->Body) := skip_function_body(p, args);
+			}
+
+			entry ::= scope->ensure(name_decl);
+			entry->set_value(name, at, p, (*vis, :MemberFunction(out.(1))));
+		}
+		:type: {
+			IF(attr) p.fail("must not have an attribute");
+
+			at ::= p.progress(); p.next();
+			ident ::= p.expect(:identifier).Identifier;
+			global_name ::= ident.Global;
+			decl_name ::= local_to_decl_name(ident);
+
+			entry ::= scope->ensure(decl_name);
+			start ::= p.progress();
+
+			def ::= mempool::[parser::Typedef]alloc_unhashed_t();
+			def_p ::= def.(0);
+
+			preparse_typedef(p, def_p, global_name, template);
+			entry->set_nonvalue(global_name, at, p, (*vis, :Typedef(def.(1)), NULL));
+		}
+		:this: {
+			IF!(ops) p.fail("it is illegal to define operators here");
+
+			p.next();
+			at ::= p.progress();
+
+			// op: Operator;
+			t ::= p.type();
+			IF(t ::= p.consume_class(:PostfixOp))
+			{
+				op ::= parser::postfixOpsFromPostfixTok[t];
+				preparse_postfix_operator(p, at, &ops->Postfix, op, template, attr);
+			} ELSE IF(t ::= p.consume_class(:PrefixOrPostfixOp))
+			{
+				op ::= parser::postfixOpsFromPrefixTok[t];
+				preparse_postfix_operator(p, at, &ops->Postfix, op, template, attr);
+			} ELSE IF(t ::= p.consume_class(:BinaryOp))
+			{
+				op ::= parser::binOpsFromBinaryTok[t];
+				preparse_binary_operator(p, at, &ops->Binary, op, template, attr);
+			} ELSE IF(t ::= p.consume_class(:PrefixOrBinaryOp))
+			{
+				op ::= parser::binOpsFromPrefixTok[t];
+				preparse_binary_operator(p, at, &ops->Binary, op, template, attr);
+			} ELSE IF(t ::= p.consume_class(:AssignmentOp))
+			{
+				IF(attr != :none)
+					p.fail_pos(at, "assignments are not possible on constant objects");
+				op ::= parser::binOpsFromAssignmentTok[t];
+				preparse_binary_operator(p, at, &ops->Binary, op, template, attr);
+			} ELSE IF(t ::= p.match(0, :doubleQuestionMark)) {
+				p.fail("cannot overload conditional operator");
+			} ELSE IF(p.consume(:parentheseOpen))
+			{
+				IF(ops->HasSpecial & parser::SpecialOperator::FLAGS(:call))
+					p.fail("Re-definition of call operator");
+				ops->HasSpecial |= parser::SpecialOperator::FLAGS(:call);
+
+				ops->Call.Attr := attr;
+				ops->Call.Template := template;
+
 				args_start ::= p.progress();
 				p.skip_until_nesting_ends();
 				args ::= args_token_span(args_start, p);
-				p.expect_s(:Punctuation(:braceClose));
+				ops->Call.Args := :Preparse(args);
+				p.expect(:parentheseClose);
 
-				rest_start ::= p.progress();
-				p.skip_nesting_until(:semicolon, :braceOpen);
-				rest ::= todo_token_span(rest_start, p);
-
-				body_start ::= p.progress();
-				p.skip_nesting_until_after(:semicolon, :braceClose);
-				body ::= body_token_span(body_start, p, args);
-
-				ctors->register_named_ctor(sym, args, rest, template, at, p);
-			}
-			:braceOpen: { // {} ctor
-				IF(attr) p.fail("must not have an attribute");
-
-				at ::= p.progress(); p.next();
-
-				special: parser::SpecialCtors (BARE);
-
-				isCustom ::= FALSE;
-				custom_args: parser::ArgsID;
-				special_arg_name: FileLocalIdentifier;
-
-				mask ::= tok::AuxKeyword::FLAGS(:bare, :null);
-				kw ::= p.stype().AuxKeyword;
-				IF(p.match_p(0, :AuxKeyword)
-				&& mask & 1 << <U1>(kw))
-				{
-					p.next();
-					// (.REF A): = index of the bit in the sequence.
-					special := > POPCNT (mask & (1 << <U1>(kw) -1));
-				} ELSE IF(p.consume_s(:Punctuation(:tripleDot)))
-				{
-					special := :Structure;
-				} ELSE IF(p.consume_s(:PrefixOrBinaryOp(:doubleAmp)))
-				{
-					IF(v ::= p.payload_consume_p(:Identifier))
-						special_arg_name := v->Identifier.FileLocal;
-					special := :Move;
-				} ELSE IF(p.consume_ss(:Punctuation(:hash), :PrefixOrBinaryOp(:amp)))
-				{
-					IF(v ::= p.payload_consume_p(:Identifier))
-						special_arg_name := v->Identifier.FileLocal;
-					special := :Copy;
-				} ELSE IF(p.match_s(0, :Punctuation(:braceClose)))
-				{
-					special := :Default;
-				} ELSE {
-					args_start ::= p.progress();
-					p.skip_nesting_until(:braceClose);
-					custom_args := args_token_span(args_start, p);
-					isCustom := TRUE;
-				}
-
-				IF(!isCustom && template)
-					p.fail_pos(at, std::str::enum(special), " constructors cannot be templated");
-
-				p.expect_s(:Punctuation(:braceClose));
-				rest_start ::= p.progress();
-				p.skip_nesting_until(:semicolon, :braceOpen);
-				rest ::= todo_token_span(rest_start, p);
-
-				body_start ::= p.progress();
-				p.skip_nesting_until_after(:semicolon, :braceClose);
-				IF(isCustom)
-				{
-					body ::= body_token_span(body_start, p, custom_args);
-					ctors->register_custom_ctor(custom_args, rest, body, template, at, p);
-				}
-				ELSE
-				{
-					body ::= special_ctor_body_token_span(body_start, p, special_arg_name);
-					ctors->register_special_ctor(special, rest, body, at, p);
-				}
-			}
-			:hash: {
-				IF(attr) p.fail();
-				p.next();
-
-				IF(p.consume_s(:PostfixOp(:questionMark)))
-					attr := :maybeIsolated;
-				ELSE
-					attr := :isolated;
-
-				preparse_member(p, scope, ctors, ops, template, attr, vis, novis, allowed);
-			}
-			}
-		:Declaration:
-		{
-			at ::= p.progress();
-			decl ::= p.stype().Declaration;
-			start ::= p.progress();
-			SWITCH(decl)
+				ops->Call.Rest.Preparse := skip_function_return_type(p, args);
+				(ops->Call.BodyType, ops->Call.Body) := skip_function_body(p, args);
+			} ELSE IF(p.consume(:bracketOpen))
 			{
-			:enum: {
-				IF(attr) p.fail("must not have an attribute");
-				IF(template) p.fail("Enums cannot be templated");
+				IF(ops->HasSpecial & parser::SpecialOperator::FLAGS(:subscript))
+					p.fail("Re-definition of subscript operator");
+				ops->HasSpecial |= parser::SpecialOperator::FLAGS(:subscript);
 
-				p.next();
+				ops->Subscript.Attr := attr;
+				ops->Subscript.Template := template;
 
-				local_name ::= p.payload().Identifier.FileLocal;
-				global_name ::= p.expect_p(:Identifier).Identifier;
-				decl_name ::= local_to_decl_name(local_name, global_name);
-				entry ::= scope->ensure(decl_name);
-				def ::= mempool::[parser::Enum]alloc_unhashed_t();
-				entry->set_nonvalue(global_name, at, p, (*vis, :Enum(def.(1)), def.(0)->Members));
-				preparse_enum(p, def.(0), global_name);
-			}
-			:mask: {
-				IF(attr) p.fail("must not have an attribute");
+				args_start ::= p.progress();
+				p.skip_until_nesting_ends();
+				args ::= args_token_span(args_start, p);
+				p.expect_s(:Punctuation(:bracketClose));
 
-				p.next();
+				ret_type ::= skip_function_return_type(p, args);
+				body ::= skip_function_body(p, args);
 
-				local_name ::= p.payload().Identifier.FileLocal;
-				global_name ::= p.expect_p(:Identifier).Identifier;
-				decl_name ::= local_to_decl_name(local_name, global_name);
-				entry ::= scope->ensure(decl_name);
-				def ::= mempool::[parser::Mask]alloc_unhashed_t();
-				entry->set_nonvalue(global_name, at, p, (*vis, :Mask(def.(1)), def.(0)->Members));
-				preparse_mask(p, def.(0), global_name);
-			}
-			:union: {
-				IF(attr) p.fail("must not have an attribute");
+				operator: parser::PreparsedBinaryOperator(
+					attr,
+					template,
+					:Preparse(args),
+					:Preparse(ret_type),
+					body.(0),
+					body.(1));
 
-				p.next();
-
-				local_name ::= p.payload().Identifier.FileLocal;
-				global_name ::= p.expect_p(:Identifier).Identifier;
-				decl_name ::= local_to_decl_name(local_name, global_name);
-				entry ::= scope->ensure(decl_name);
-				def ::= mempool::[parser::Union]alloc_unhashed_t();
-				entry->set_nonvalue(global_name, at, p, (*vis, :Union(def.(1)), def.(0)->Members));
-				preparse_union(p, def.(0), global_name, template);
-			}
-			:destructor: {
-				IF(template) p.fail("Destructors cannot be templated");
-				IF(attr) p.fail("must not have an attribute");
-
-				IF(ctors->Destructor)
-					p.fail("redefinition of destructor");
-
-				p.next();
-
-				inline ::= p.consume_s(:PrefixOrPostfixOp(:doubleMinus)) || p.consume_s(:AuxKeyword(:inline));
-
-				body_start ::= p.progress();
-				p.skip_braces();
-				body ::= body_token_span(body_start, p, NULL);
-
-				ctors->Destructor := :a( p.at_pos(at), inline, body );
-			}
-			:private: {
-				IF(novis) p.fail("No visibility specifier allowed here");
-				p.next();
-				new_vis: Visibility := :private;
-				IF(p.consume_s(:Punctuation(:colon)))
-					*vis := new_vis;
-				ELSE { vis := &new_vis; novis := TRUE; }
-
-				preparse_member(p, scope, ctors, ops, template, attr, vis, novis, allowed);
-			}
-			:public: {
-				IF(novis) p.fail("No visibility specifier allowed here");
-				p.next();
-				new_vis: Visibility := :public;
-				IF(p.consume_s(:Punctuation(:colon)))
-					*vis := new_vis;
-				ELSE { vis := &new_vis; novis := TRUE; }
-
-				preparse_member(p, scope, ctors, ops, template, attr, vis, novis, allowed);
-			}
-			:protected: {
-				IF(novis) p.fail("No visibility specifier allowed here");
-				p.next();
-				new_vis: Visibility := :protected;
-				IF(p.consume_s(:Punctuation(:colon)))
-					*vis := new_vis;
-				ELSE { vis := &new_vis; novis := TRUE; }
-
-				preparse_member(p, scope, ctors, ops, template, attr, vis, novis, allowed);
-			}
-			:static: {
-				IF(attr != :none) p.fail("duplicate attribute");
-				attr := :static;
-				p.next();
-
-				preparse_member(p, scope, ctors, ops, template, attr, vis, novis, allowed);
-			}
-			:abstract, :override, :final, :virtual: {
-				IF(attr == :static) p.fail("cannot have abstractness on a static member");
-				abst ::= extract_abstractness(p);
-				name_local ::= p.payload().Identifier.FileLocal;
-				name ::= p.expect_p(:Identifier).Identifier;
-				name_decl ::= local_to_decl_name(name_local, name);
-
-				out ::= mempool::[parser::MemberFunction]alloc_unhashed_t();
-				fn ::= &out.(0)->Fn;
-				out.(0)->Abstractness := abst;
-
-				args ::= preparse_function_internal(p, fn, name, template);
-				IF(abst == :abstract)
-				{
-					p.expect_s(:Punctuation(:semicolon));
-					fn->BodyType := :none;
-				} ELSE
-				{
-					(fn->BodyType, fn->Body) := skip_function_body(p, args);
-				}
-
-				entry ::= scope->ensure(name_decl);
-				entry->set_value(name, at, p, (*vis, :MemberFunction(out.(1))));
-			}
+				// \parseBinaryOp
+				ops->Subscript := operator;
+			} ELSE {
+				p.fail("expected postfix or binary operator");
 			}
 		}
-		:AuxKeyword:
-			SWITCH(p.stype().AuxKeyword)
-			{
-			:type: {
-				IF(attr) p.fail("must not have an attribute");
-
-				at ::= p.progress(); p.next();
-				local_name ::= p.payload().Identifier.FileLocal;
-				global_name ::= p.expect_p(:Identifier).Identifier;
-				decl_name ::= local_to_decl_name(local_name, global_name);
-
-				entry ::= scope->ensure(decl_name);
-				start ::= p.progress();
-
-				def ::= mempool::[parser::Typedef]alloc_unhashed_t();
-				def_p ::= def.(0);
-
-				preparse_typedef(p, def_p, global_name, template);
-				entry->set_nonvalue(global_name, at, p, (*vis, :Typedef(def.(1)), NULL));
-			}
-			:this: {
-				IF!(ops) p.fail("it is illegal to define operators here");
-
-				p.next();
-				at ::= p.progress();
-
-				// op: Operator;
-				IF(t ::= p.consume_p(:PostfixOp))
-				{
-					op ::= parser::postfixOpsFromPostfixTok[t->PostfixOp];
-					preparse_postfix_operator(p, at, &ops->Postfix, op, template, attr);
-				} ELSE IF(t ::= p.consume_p(:PrefixOrPostfixOp))
-				{
-					op ::= parser::postfixOpsFromPrefixTok[t->PrefixOrPostfixOp];
-					preparse_postfix_operator(p, at, &ops->Postfix, op, template, attr);
-				} ELSE IF(t ::= p.consume_p(:BinaryOp))
-				{
-					op ::= parser::binOpsFromBinaryTok[t->BinaryOp];
-					preparse_binary_operator(p, at, &ops->Binary, op, template, attr);
-				} ELSE IF(t ::= p.consume_p(:PrefixOrBinaryOp))
-				{
-					op ::= parser::binOpsFromPrefixTok[t->PrefixOrBinaryOp];
-					preparse_binary_operator(p, at, &ops->Binary, op, template, attr);
-				} ELSE IF(t ::= p.consume_p(:AssignmentOp))
-				{
-					IF(attr != :none)
-						p.fail_pos(at, "assignments are not possible on constant objects");
-					op ::= parser::binOpsFromAssignmentTok[t->AssignmentOp];
-					preparse_binary_operator(p, at, &ops->Binary, op, template, attr);
-				} ELSE IF(t ::= p.match_s(0, :Punctuation(:doubleQuestionMark))) {
-					p.fail("cannot overload conditional operator");
-				} ELSE IF(p.consume_s(:Punctuation(:parentheseOpen)))
-				{
-					IF(ops->HasSpecial & parser::SpecialOperator::FLAGS(:call))
-						p.fail("Re-definition of call operator");
-					ops->HasSpecial |= parser::SpecialOperator::FLAGS(:call);
-
-					ops->Call.Attr := attr;
-					ops->Call.Template := template;
-
-					args_start ::= p.progress();
-					p.skip_until_nesting_ends();
-					args ::= args_token_span(args_start, p);
-					ops->Call.Args := :Preparse(args);
-					p.expect_s(:Punctuation(:parentheseClose));
-
-					ops->Call.Rest.Preparse := skip_function_return_type(p, args);
-					(ops->Call.BodyType, ops->Call.Body) := skip_function_body(p, args);
-				} ELSE IF(p.consume_s(:Punctuation(:bracketOpen)))
-				{
-					IF(ops->HasSpecial & parser::SpecialOperator::FLAGS(:subscript))
-						p.fail("Re-definition of subscript operator");
-					ops->HasSpecial |= parser::SpecialOperator::FLAGS(:subscript);
-
-					ops->Subscript.Attr := attr;
-					ops->Subscript.Template := template;
-
-					args_start ::= p.progress();
-					p.skip_until_nesting_ends();
-					args ::= args_token_span(args_start, p);
-					p.expect_s(:Punctuation(:bracketClose));
-
-					ret_type ::= skip_function_return_type(p, args);
-					body ::= skip_function_body(p, args);
-
-					operator: parser::PreparsedBinaryOperator(
-						attr,
-						template,
-						:Preparse(args),
-						:Preparse(ret_type),
-						body.(0),
-						body.(1));
-
-					// \parseBinaryOp
-					ops->Subscript := operator;
-				} ELSE {
-					p.fail("expected postfix or binary operator");
-				}
-			}
-			}
 		:PrefixOp:
 		{
 			IF!(ops) p.fail("cannot overload operators here");

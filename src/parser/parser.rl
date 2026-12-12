@@ -40,6 +40,9 @@ INCLUDE "../tokeniser/tokeniser.rl"
 			= p;
 		}
 
+		ext_payload_expect(type: tok::Type) tok::ExtendedPayload --
+			:= ext_payload(expect(type).ExtPayload);
+
 		payload_consume(type: tok::Type) tok::Payload * --
 		{
 			matches ::= match(0, type);
@@ -71,6 +74,15 @@ INCLUDE "../tokeniser/tokeniser.rl"
 			Token += matches;
 			= matches;
 		}
+
+		consume_class(c: tok::TokenClass) BOOL --
+		{
+			matches ::= match_class(0, c);
+			Type += matches;
+			Token += matches;
+			= matches;
+		}
+
 		consume_2(t0: tok::Type, t1: tok::Type) BOOL --
 		{
 			match ::= match_2(t0, t1);

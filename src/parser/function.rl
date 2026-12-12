@@ -51,10 +51,10 @@ INCLUDE "ids.rl"
 
 	ENUM Abstractness {
 		none,
+		abstract,
 		final,
-		override,
 		virtual,
-		abstract
+		override
 	}
 	MemberFunction {
 		Abstractness: parser::Abstractness;
