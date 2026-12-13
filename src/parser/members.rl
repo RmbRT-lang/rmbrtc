@@ -456,7 +456,7 @@ INCLUDE "../mempool.rl"
 	?	shiftRightAssign
 	}
 
-	binOpsFromBinaryTok: {tok::Type, BinaryOperator}[?](
+	binaryOpsList: {tok::Type, BinaryOperator}[?](
 		:forwardSlash:         :divide,
 		:percent:              :modulo,
 		:doublePipe:           :logOr,
@@ -475,34 +475,29 @@ INCLUDE "../mempool.rl"
 		:doubleLess:           :shiftLeft,
 		:lessEqual:            :lessEqual,
 		:lessGreater:          :compare,
-		:less:                 :less
+		:less:                 :less,
+		:asterisk:             :multiply,
+		:pipe:                 :bitOr,
+		:plus:                 :add,
+		:minus:                :subtract,
+		:doubleAmp:            :logAnd,
+		:amp:                  :bitAnd,
+		:plusEqual:            :addAsign,
+		:minusEqual:           :subAssign,
+		:asteriskEqual:        :mulAssign,
+		:forwardSlashEqual:    :divAssign,
+		:percentEqual:         :modAssign,
+		:circumflexEqual:      :xorAssign,
+		:doubleAmpEqual:       :logAndAssign,
+		:ampEqual:             :bitAndAssign,
+		:doublePipeEqual:      :logOrAssign,
+		:pipeEqual:            :bitOrAssign,
+		:tripleLessEqual:      :rotateLeftAssign,
+		:doubleLessEqual:      :shiftLeftAssign,
+		:tripleGreaterEqual:   :rotateRightAssign,
+		:doubleGreaterEqual:   :shiftRightAssign
 	);
-
-	binOpsFromPrefixTok: {tok::Type, BinaryOperator}[?](
-		:asterisk:  :multiply,
-		:pipe:      :bitOr,
-		:plus:      :add,
-		:minus:     :subtract,
-		:doubleAmp: :logAnd,
-		:amp:       :bitAnd
-	);
-
-	binOpsFromAssignmentTok: {tok::Type, BinaryOperator}[?](
-		:plusEqual:          :addAsign,
-		:minusEqual:         :subAssign,
-		:asteriskEqual:      :mulAssign,
-		:forwardSlashEqual:  :divAssign,
-		:percentEqual:       :modAssign,
-		:circumflexEqual:    :xorAssign,
-		:doubleAmpEqual:     :logAndAssign,
-		:ampEqual:           :bitAndAssign,
-		:doublePipeEqual:    :logOrAssign,
-		:pipeEqual:          :bitOrAssign,
-		:tripleLessEqual:    :rotateLeftAssign,
-		:doubleLessEqual:    :shiftLeftAssign,
-		:tripleGreaterEqual: :rotateRightAssign,
-		:doubleGreaterEqual: :shiftRightAssign
-	);
+	binaryOps: BinaryOperator[TABLE tok::Type](NOINIT);
 
 	ENUM PostfixOperator
 	{
@@ -511,14 +506,15 @@ INCLUDE "../mempool.rl"
 	?	postIncrement,
 	?	postDecrement
 	}
-	postfixOpsFromPostfixTok: {tok::Type, PostfixOperator}[?](
-		:questionMark: :boolCheck
-	);
-	postfixOpsFromPrefixTok: {tok::Type, PostfixOperator}[?](
+
+	postfixOpsList: {tok::Type, PostfixOperator}[?](
+		:questionMark:    :boolCheck,
 		:exclamationMark: :valueOf,
 		:doublePlus:      :postIncrement,
 		:doubleMinus:     :postDecrement
 	);
+
+	postfixOps: PostfixOperator[TABLE tok::Type](NOINIT);
 
 	ENUM PrefixOperator
 	{
@@ -545,22 +541,16 @@ INCLUDE "../mempool.rl"
 		move
 	}
 
-	prefixOpsFromPostfixTok: {tok::Type, PrefixOperator}[?](
-		:exclamationMark: :logNot,
-		:doublePlus:      :preIncrement,
-		:doubleMinus:     :preDecrement
-	);
-
-	prefixOpsFromBinaryTok: {tok::Type, PrefixOperator}[?](
-		:asterisk:  :dereference,
-		:pipe:      :structure,
-		:plus:      :copy,
-		:minus:     :negate,
-		:doubleAmp: :move,
-		:amp:       :pointerOf // TODO: later on, change this to :referenceOf!
-	);
-
-	prefixOpsFromPrefixTok: {tok::Type, PrefixOperator}[?](
+	prefixOpsList: {tok::Type, PrefixOperator}[?](
+		:exclamationMark:      :logNot,
+		:doublePlus:           :preIncrement,
+		:doubleMinus:          :preDecrement,
+		:asterisk:             :dereference,
+		:pipe:                 :structure,
+		:plus:                 :copy,
+		:minus:                :negate,
+		:doubleAmp:            :move,
+		:amp:                  :pointerOf, // TODO: later on, change this to :referenceOf!
 		:minusColon:           :negateAssign,
 		:backslash:            :pointerOf,
 		:exclamationMarkColon: :logNotAssign,
@@ -569,6 +559,18 @@ INCLUDE "../mempool.rl"
 		:tripleAmp:            :realAddrOf,
 		:doubleHash:           :countOf
 	);
+	prefixOps: PrefixOperator[TABLE tok::Type] (NOINIT);
+
+	init_operator_luts() VOID
+	{
+		FOR(prefixOps) IT := >###PrefixOperator;
+		FOR(binaryOps) IT := >###BinaryOperator;
+		FOR(postfixOps) IT := >###PostfixOperator;
+
+		FOR(prefixOpsList)  prefixOps [IT.(0)] := IT.(1);
+		FOR(binaryOpsList)  binaryOps [IT.(0)] := IT.(1);
+		FOR(postfixOpsList) postfixOps[IT.(0)] := IT.(1);
+	}
 
 	ENUM TernaryOperator {
 		conditional,

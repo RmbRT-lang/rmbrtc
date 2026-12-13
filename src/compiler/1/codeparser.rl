@@ -1574,27 +1574,12 @@ INCLUDE "../../parser/ids.rl"
 
 			// op: Operator;
 			t ::= p.type();
-			IF(t ::= p.consume_class(:PostfixOp))
+
+			IF(op ::= parser::postfixOps[t]; op.valid())
 			{
-				op ::= parser::postfixOpsFromPostfixTok[t];
 				preparse_postfix_operator(p, at, &ops->Postfix, op, template, attr);
-			} ELSE IF(t ::= p.consume_class(:PrefixOrPostfixOp))
+			} ELSE IF(op ::= parser::binaryOps[t]; op.valid())
 			{
-				op ::= parser::postfixOpsFromPrefixTok[t];
-				preparse_postfix_operator(p, at, &ops->Postfix, op, template, attr);
-			} ELSE IF(t ::= p.consume_class(:BinaryOp))
-			{
-				op ::= parser::binOpsFromBinaryTok[t];
-				preparse_binary_operator(p, at, &ops->Binary, op, template, attr);
-			} ELSE IF(t ::= p.consume_class(:PrefixOrBinaryOp))
-			{
-				op ::= parser::binOpsFromPrefixTok[t];
-				preparse_binary_operator(p, at, &ops->Binary, op, template, attr);
-			} ELSE IF(t ::= p.consume_class(:AssignmentOp))
-			{
-				IF(attr != :none)
-					p.fail_pos(at, "assignments are not possible on constant objects");
-				op ::= parser::binOpsFromAssignmentTok[t];
 				preparse_binary_operator(p, at, &ops->Binary, op, template, attr);
 			} ELSE IF(t ::= p.match(0, :doubleQuestionMark)) {
 				p.fail("cannot overload conditional operator");
@@ -1627,7 +1612,7 @@ INCLUDE "../../parser/ids.rl"
 				args_start ::= p.progress();
 				p.skip_until_nesting_ends();
 				args ::= args_token_span(args_start, p);
-				p.expect_s(:Punctuation(:bracketClose));
+				p.expect(:bracketClose);
 
 				ret_type ::= skip_function_return_type(p, args);
 				body ::= skip_function_body(p, args);
@@ -1646,61 +1631,40 @@ INCLUDE "../../parser/ids.rl"
 				p.fail("expected postfix or binary operator");
 			}
 		}
-		:PrefixOp:
+		:less: // <T> conversion operator
 		{
-			IF!(ops) p.fail("cannot overload operators here");
+			IF!(ops) p.fail("no conversion operators allowed");
+			IF(ops->HasSpecial & parser::SpecialOperator::FLAGS(:conversion))
+				p.fail("already has a conversion operator");
+			ops->HasSpecial |= parser::SpecialOperator::FLAGS(:conversion);
 
-			op ::= parser::prefixOpsFromPrefixTok[p.stype().PrefixOp];
-			at ::= p.progress();
-			p.next();
+			p.next(); // <
+			type_start ::= p.progress();
+			WHILE(!p.match(0, :greater))
+				p.next();
+			ops->Conversion.Type := :Preparse(type_token_span(type_start, p));
 
-			preparse_prefix_operator(p, at, &ops->Prefix, op, template, attr);
+			p.next(); // >
+
+			ops->Conversion.Inline
+				:= p.consume(:doubleMinus)
+				|| p.consume(:inline);
+
+			p.skip_nesting_until(:braceOpen, :semicolon, :colonEqual);
+			(ops->Conversion.BodyType, ops->Conversion.Body) := skip_function_body(p, NULL);
 		}
-		:PrefixOrBinaryOp: {
-			IF!(ops) p.fail("cannot overload operators here");
-
-			op ::= parser::prefixOpsFromBinaryTok[p.stype().PrefixOrBinaryOp];
-			at ::= p.progress();
-			p.next();
-
-			preparse_prefix_operator(p, at, &ops->Prefix, op, template, attr);
-		}
-		:PrefixOrPostfixOp: {
-			IF!(ops) p.fail("cannot overload operators here");
-
-			op ::= parser::prefixOpsFromPostfixTok[p.stype().PrefixOrPostfixOp];
-			at ::= p.progress();
-			p.next();
-
-			preparse_prefix_operator(p, at, &ops->Prefix, op, template, attr);
-		}
-		:BinaryOp:
+		DEFAULT:
 		{
-			SWITCH(p.stype().BinaryOp)
+			t ::= p.type();
+			IF(op ::= parser::prefixOps[t]; op.valid())
 			{
-			:less: // <T> conversion operator
-			{
-				IF!(ops) p.fail("no conversion operators allowed");
-				IF(ops->HasSpecial & parser::SpecialOperator::FLAGS(:conversion))
-					p.fail("already has a conversion operator");
-				ops->HasSpecial |= parser::SpecialOperator::FLAGS(:conversion);
+				IF!(ops) p.fail("cannot overload operators here");
 
-				p.next(); // <
-				type_start ::= p.progress();
-				WHILE(!p.match_s(0, :BinaryOp(:greater)))
-					p.next();
-				ops->Conversion.Type := :Preparse(type_token_span(type_start, p));
+				at ::= p.progress();
+				p.next();
 
-				p.next(); // >
-
-				ops->Conversion.Inline
-					:= p.consume_s(:PrefixOrPostfixOp(:doubleMinus))
-					|| p.consume_s(:AuxKeyword(:inline));
-
-				p.skip_nesting_until(:braceOpen, :semicolon, :colonEqual);
-				(ops->Conversion.BodyType, ops->Conversion.Body) := skip_function_body(p, NULL);
-			}
-			}
+				preparse_prefix_operator(p, at, &ops->Prefix, op, template, attr);
+			} ELSE p.fail("expected member");
 		}
 		} CATCH(err: CHAR#*) {
 			os::term::PrintLine_v(:style(:normal, :red), std::str::c(err[]));
@@ -1722,7 +1686,7 @@ INCLUDE "../../parser/ids.rl"
 		IF(attr == :static) p.fail("cannot have static operators");
 		IF!(op) p.fail_pos(at, "this operator is forbidden to overload");
 
-		p.expect_s(:AuxKeyword(:this));
+		p.expect(:this);
 		ret_type ::= skip_function_return_type(p, NULL);
 		body ::= skip_function_body(p, NULL);
 
@@ -1769,8 +1733,8 @@ INCLUDE "../../parser/ids.rl"
 		IF!(op) p.fail_pos(at, "this operator is forbidden to overload");
 
 		name: FileLocalIdentifier;
-		p.expect_s(:Punctuation(:parentheseOpen));
-		IF(p.match_ps(:Identifier, :Punctuation(:colon)))
+		p.expect(:parentheseOpen);
+		IF(p.match_2(:identifier, :colon))
 		{
 			name := p.payload().Identifier.FileLocal;
 			p.next2();
@@ -1779,7 +1743,7 @@ INCLUDE "../../parser/ids.rl"
 		args_start ::= p.progress();
 		p.skip_until_nesting_ends();
 		args ::= args_token_span(args_start, p);
-		p.expect_s(:Punctuation(:parentheseClose));
+		p.expect(:parentheseClose);
 
 		ret_type ::= skip_function_return_type(p, args);
 		body ::= skip_function_body(p, args);
@@ -1796,7 +1760,7 @@ INCLUDE "../../parser/ids.rl"
 
 	skip_function_return_type(p: parser::Parser &, args: parser::ArgsID) parser::RestID {
 		start ::= p.progress();
-		IF(p.match_s(0, :Punctuation(:braceOpen)))
+		IF(p.match(0, :braceOpen))
 			p.skip_braces();
 		p.skip_nesting_until(:braceOpen, :semicolon, :colonEqual);
 		= return_token_span(start, p, args);
@@ -1804,8 +1768,8 @@ INCLUDE "../../parser/ids.rl"
 
 	skip_function_body(p: parser::Parser &, args: parser::ArgsID) {parser::BodyType, parser::BodyID}
 	{
-		punct ::= <U8>(1) << <U1>(p.stype().Punctuation);
-		flags ::= tok::Punctuation::FLAGS(:colonEqual, :semicolon, :braceOpen);
+		punct ::= <U8>(1) << <U1>(p.type());
+		flags ::= tok::Type::FLAGS(:colonEqual, :semicolon, :braceOpen);
 		idx ::= POPCNT ((punct-1) & flags);
 		type: parser::BodyType := >idx;
 

@@ -42,13 +42,13 @@ INCLUDE "../../parser/parser.rl"
 		IdToks.reserve(##in.Tokens);
 
 		{ // make a list of all identifiers.
-			hots ::= in.Tokens.Hots![];
+			types ::= in.Tokens.Types![];
 			ids ::= IdToks![];
 			idcount ::= 0;
-			FOR(in.Tokens.Hots[FOR ##in.Tokens])
+			FOR(in.Tokens.Types[FOR ##in.Tokens])
 			{
 				ids[idcount] := IOTA;
-				idcount += (IT.Type == :Identifier);
+				idcount += (IT == :identifier);
 			}
 			IdToks.set_size_ok(idcount);
 		}
@@ -112,12 +112,11 @@ INCLUDE "../../parser/parser.rl"
 
 			// Store all global identifiers.
 			// Store all file-local identifiers.
-			hots ::= in.Tokens.Hots![];
 			payloads ::= in.Tokens.Payloads![];
 			FOR(IdToks!)
 			{
 				global_ident ::= GlobalIds[:ok(IOTA)];
-				hots[IT].SType.Identifier := global_ident;
+				payloads[IT].Identifier.Global := global_ident;
 
 				local_id_p: U2 * := &LocalIds[:ok(global_ident)];
 				local_id ::= *local_id_p;

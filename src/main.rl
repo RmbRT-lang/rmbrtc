@@ -30,6 +30,8 @@ INCLUDE "hashmap.rl"
 	rlc::src::fileNamesAlloc.force_allocation();
 
 	rlc::tok::Tokeniser::init();
+
+	rlc::parser::init_operator_luts();
 }
 
 no_alloc(U8, VOID *) VOID * := NULL;
