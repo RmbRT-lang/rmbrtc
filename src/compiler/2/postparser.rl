@@ -107,27 +107,27 @@ INCLUDE "type-processor.rl"
 		p: parser::Parser &,
 		templateCtx: :TemplateCtx *) VOID --
 	{
-		IF!(p.match_s(0, :Punctuation(:parentheseClose)))
+		IF!(p.match(0, :parentheseClose))
 		{
 			DO()
 			{
 				// arg: Type ?
-				IF(p.match_ps(:Identifier, :Punctuation(:colon)))
+				IF(p.match_2(:identifier, :colon))
 				{
-					name ::= p.stype().Identifier;
+					name ::= p.payload().Identifier;
 					p.next2();
 				}
 
 				// TODO WARNING CAUTION BUG CRITICAL: handle alignment properly.
-				IF(p.consume_s(:Punctuation(:at)))
+				IF(p.consume(:at))
 				{
-					p.expect_s(:Punctuation(:parentheseOpen));
+					p.expect(:parentheseOpen);
 					p.skip_until_nesting_ends();
-					p.expect_s(:Punctuation(:parentheseClose));
+					p.expect(:parentheseClose);
 				}
 
 				ArgType ::= post_parse_type(p);
-			} WHILE(p.consume_s(:Punctuation(:comma)))
+			} WHILE(p.consume(:comma))
 		}
 	}
 
@@ -138,8 +138,8 @@ INCLUDE "type-processor.rl"
 		p ::= parser(sig);
 		Type ::= post_parse_type(p);
 		Inline ::=
-			p.consume_s(:PrefixOrPostfixOp(:doubleMinus)) ||
-			p.consume_s(:AuxKeyword(:inline));
+			p.consume(:doubleMinus) ||
+			p.consume(:inline);
 		p.expect_done();
 	}
 
@@ -225,107 +225,95 @@ INCLUDE "type-processor.rl"
 	{
 		TRY SWITCH(p.type())
 		{
-		:AuxKeyword:
-			SWITCH(p.stype().AuxKeyword)
-			{
-			:this:
-			{ p.next(); emit_typecode(:MakeThisType(p.consume_s(:PrefixOrPostfixOp(:exclamationMark)))); }
-			:void: { p.next(); emit_typecode(:MakeVoid); }
-			:null: { p.next(); emit_typecode(:MakeNullType); }
-			}
-		:Declaration:
-			SWITCH(p.stype().Declaration)
-			{
-			:enum:
-			{ p.next(); emit_typecode(:GetUnionTag); type_parse_symbol(p); }
-			:tagged:
-			{ p.next(); emit_typecode(:MakeTaggedUnion); type_parse_symbol(p); }
-			}
-		:BuiltinType:
-		{
-			emit_typecode(:MakeBuiltinType(p.stype().BuiltinType));
+		:this:
+		{ p.next(); emit_typecode(:MakeThisType(p.consume(:exclamationMark))); }
+		:void: { p.next(); emit_typecode(:MakeVoid); }
+		:null: { p.next(); emit_typecode(:MakeNullType); }
+		:enum:
+		{ p.next(); emit_typecode(:GetUnionTag); type_parse_symbol(p); }
+		:tagged:
+		{ p.next(); emit_typecode(:MakeTaggedUnion); type_parse_symbol(p); }
+		:identifier: { type_parse_symbol(p); }
+		:doubleColon: type_parse_root_symbol(p);
+		:colon: {
 			p.next();
-		}
-		:Identifier: { type_parse_symbol(p); }
-		:Punctuation:
-			SWITCH(p.stype().Punctuation)
-			{
-			:doubleColon: type_parse_root_symbol(p);
-			:colon: {
-				p.next();
-				IF[parse_symbol](id ::= p.consume_p(:Identifier))
-					IF(p.consume_s(:BinaryOp(:dot)))
-					{
-						emit_typecode(:MakeTemplateSymbolType(id->Identifier));
-						post_parse_type(p);
-					} ELSE
-						emit_typecode(:MakeSymbolType(id->Identifier));
-				ELSE
+			IF[parse_symbol](id ::= p.payload_consume(:identifier))
+				IF(p.consume(:dot))
 				{
-					STATIC special_table: TAGGED tok::Type[TABLE types::SpecialSymbol](
-						:questionMark(:PostfixOp(:questionMark)),
-						:exclamationMark(:PrefixOrPostfixOp(:exclamationMark)),
-						:less(:BinaryOp(:less)),
-						:greater(:BinaryOp(:greater)),
-						:lessGreater(:BinaryOp(:lessGreater))
-					);
-
-					FOR(special_table)
-						IF(p.consume_s(IT))
-						{
-							emit_typecode(:MakeSpecialSymbolType(IOTA));
-							BREAK [parse_symbol];
-						}
-					p.fail("expected special symbol ('?', '!', '<', '>', or '<>')");
-				}
-			}
-			:bracketOpen: type_parse_symbol(p);
-			:braceOpen:
-			{
-				p.next();
-				post_parse_type(p);
-				IF(p.consume_s(:Punctuation(:braceClose)))
-				{
-					;
+					emit_typecode(:MakeTemplateSymbolType(id->Identifier.Global));
+					post_parse_type(p);
 				} ELSE
-				{
-					elems ::= 1;
-					FOR(; p.consume_s(:Punctuation(:comma)); elems++)
-						post_parse_type(p);
-					p.expect_s(:Punctuation(:braceClose));
-					emit_typecode(:MakeTuple(elems));
-				}
-			}
-			:parentheseOpen:
+					emit_typecode(:MakeSymbolType(id->Identifier.Global));
+			ELSE
 			{
-				p.next();
-				p.expect_s(:Punctuation(:parentheseOpen));
-				args ::= 0;
-				IF(p.match_ss(:AuxKeyword(:void), :Punctuation(:parentheseClose)))
-					p.next2();
-				ELSE IF!(p.consume_s(:Punctuation(:parentheseClose)))
-				{
-					DO ()
-						post_parse_type(p);
-						FOR(p.consume_s(:Punctuation(:comma)); args++)
-					p.expect_s(:Punctuation(:parentheseClose));
-				}
+				STATIC special_table: tok::Type[TABLE types::SpecialSymbol](
+					:questionMark:    :questionMark,
+					:exclamationMark: :exclamationMark,
+					:less:            :less,
+					:greater:         :greater,
+					:lessGreater:     :lessGreater
+				);
 
-				post_parse_type(p);
-
-				p.expect_s(:Punctuation(:parentheseClose));
-
-				emit_typecode(:MakeFnSig(args));
+				FOR(special_table)
+					IF(p.consume(IT))
+					{
+						emit_typecode(:MakeSpecialSymbolType(IOTA));
+						BREAK [parse_symbol];
+					}
+				p.fail("expected special symbol ('?', '!', '<', '>', or '<>')");
 			}
-			}
-		:PostfixOp:
-			SWITCH(p.stype().PostfixOp)
+		}
+		:bracketOpen: type_parse_symbol(p);
+		:braceOpen:
+		{
+			p.next();
+			post_parse_type(p);
+			IF(p.consume(:braceClose))
 			{
-			:questionMark: {
+				;
+			} ELSE
+			{
+				elems ::= 1;
+				FOR(; p.consume(:comma); elems++)
+					post_parse_type(p);
+				p.expect(:braceClose);
+				emit_typecode(:MakeTuple(elems));
+			}
+		}
+		:parentheseOpen:
+		{
+			p.next();
+			p.expect(:parentheseOpen);
+			args ::= 0;
+			IF(p.match_2(:void, :parentheseClose))
+				p.next2();
+			ELSE IF!(p.consume(:parentheseClose))
+			{
+				DO ()
+					post_parse_type(p);
+					FOR(p.consume(:comma); args++)
+				p.expect(:parentheseClose);
+			}
+
+			post_parse_type(p);
+
+			p.expect(:parentheseClose);
+
+			emit_typecode(:MakeFnSig(args));
+		}
+		:questionMark: {
+			p.next();
+			emit_typecode(:MakeAutoType);
+		}
+		DEFAULT:
+		{
+			IF(p.match_class(0, :BuiltinType))
+			{
+				// TODO: builtin types
+				emit_typecode(:MakeBuiltinType(:BuiltinType));
 				p.next();
-				emit_typecode(:MakeAutoType);
 			}
-			}
+		}
 		} CATCH(err: CHAR#*) { p.fail("expected type:\n", std::str::c(err[])); }
 
 		// pointers, arrays, indirections, etc.
@@ -333,98 +321,78 @@ INCLUDE "type-processor.rl"
 		{
 			SWITCH(p.type())
 			{
-			:Punctuation:
-				SWITCH(p.stype().Punctuation)
+			:parentheseClose, :braceClose, :bracketClose,
+			:parentheseOpen, :braceOpen,
+			:comma, :semicolon, :colonEqual:
+				BREAK [follow_up];
+			:bracketOpen:
+			{
+				p.next();
+				IF(p.consume(:bracketClose)) // []
+					emit_typecode(:MakeSlice);
+				ELSE IF(p.consume_2(:hash, :bracketClose)) // [#]
+					emit_typecode(:MakeSizedSlice);
+				ELSE // [dimension]
 				{
-				:parentheseClose, :braceClose, :bracketClose,
-				:parentheseOpen, :braceOpen,
-				:comma, :semicolon, :colonEqual:
-					BREAK [follow_up];
-				:bracketOpen:
-				{
-					p.next();
-					IF(p.consume_s(:Punctuation(:bracketClose))) // []
-						emit_typecode(:MakeSlice);
-					ELSE IF(p.consume_ss(:Punctuation(:hash), :Punctuation(:bracketClose))) // [#]
-						emit_typecode(:MakeSizedSlice);
-					ELSE // [dimension]
-					{
-						p.skip_until_nesting_ends();
-						p.expect_s(:Punctuation(:bracketClose));
-						//p.fail("TODO: expression parsing for array bounds");
-					}
+					p.skip_until_nesting_ends();
+					p.expect(:bracketClose);
+					//p.fail("TODO: expression parsing for array bounds");
 				}
-				:hash: {
-					p.next();
+			}
+			:hash: {
+				p.next();
 
-					mod: types::PackedModifier;
-					mod.set0_constness(
-						p.consume_s(:PostfixOp(:questionMark))
-						?? types::Constness::Const
-						:  types::Constness::MaybeConst);
+				mod: types::PackedModifier;
+				mod.set0_constness(
+					p.consume(:questionMark)
+					?? types::Constness::Const
+					:  types::Constness::MaybeConst);
 
-					emit_typecode(:AddModifier(mod));
-				}
-				:tripleDot:
-				{
-					p.next();
-					emit_typecode(:ExpandVariadicType);
-				}
-				}
-			:PrefixOrBinaryOp:
-				SWITCH(p.stype().PrefixOrBinaryOp)
-				{
-				:asterisk: { p.next(); emit_typecode(:MakePointer); }
-				// T-std::Vector  -> std::[T]Vector
-				// V-std::[K]Map  -> std::[K;V]Map
-				:minus:
-				{
-					p.next();
-					type_parse_symbol(p);
-					emit_typecode(:AddTemplateArg);
-				}
-				:amp: {
-					p.next();
-					m: types::PackedModifier;
-					m.set0_region(:UnknownReference);
-					emit_typecode(:AddModifier(m));
-				}
-				:doubleAmp: {
-					p.next();
-					m: types::PackedModifier;
-					m.set0_region(:ExpiringReference);
-					emit_typecode(:AddModifier(m));
-				}
-				:plus: {
-					p.next(); // T::Type+ is a hack for C++ codegen.
-				}
-				}
-			:PrefixOp:
-				SWITCH(p.stype().PrefixOp)
-				{
-				:backslash: { p.next(); emit_typecode(:MakeNonNullPointer); }
-				}
-			:BinaryOp:
-				SWITCH(p.stype().BinaryOp)
-				{
-				:greater: BREAK [follow_up];
-				:dot: {
-					p.next();
-					m: types::PackedModifier;
-					m.set0_sharedness(:ThreadShared);
-					emit_typecode(:AddModifier(m));
-				}
-				:circumflex:
-				{
-					p.next();
-					emit_typecode(:MakeProcessHandle);
-				}
-				}
-			:PrefixOrPostfixOp:
-				SWITCH(p.stype().PrefixOrPostfixOp)
-				{
-				:doubleMinus: BREAK [follow_up];
-				}
+				emit_typecode(:AddModifier(mod));
+			}
+			:tripleDot:
+			{
+				p.next();
+				emit_typecode(:ExpandVariadicType);
+			}
+			:asterisk: { p.next(); emit_typecode(:MakePointer); }
+			// T-std::Vector  -> std::[T]Vector
+			// V-std::[K]Map  -> std::[K;V]Map
+			:minus:
+			{
+				p.next();
+				type_parse_symbol(p);
+				emit_typecode(:AddTemplateArg);
+			}
+			:amp: {
+				p.next();
+				m: types::PackedModifier;
+				m.set0_region(:UnknownReference);
+				emit_typecode(:AddModifier(m));
+			}
+			:doubleAmp: {
+				p.next();
+				m: types::PackedModifier;
+				m.set0_region(:ExpiringReference);
+				emit_typecode(:AddModifier(m));
+			}
+			:plus: {
+				p.next(); // T::Type+ is a hack for C++ codegen.
+			}
+			:backslash: { p.next(); emit_typecode(:MakeNonNullPointer); }
+			:greater: BREAK [follow_up];
+			:dot: {
+				p.next();
+				m: types::PackedModifier;
+				m.set0_sharedness(:ThreadShared);
+				emit_typecode(:AddModifier(m));
+			}
+			:circumflex:
+			{
+				p.next();
+				emit_typecode(:MakeProcessHandle);
+			}
+			:doubleMinus: BREAK [follow_up];
 			}
 		} FOR(progress != p.progress(); progress := p.progress())
 		CATCH(err: CHAR#*) { p.fail("expected type:\n", std::str::c(err[])); }
@@ -446,16 +414,12 @@ INCLUDE "type-processor.rl"
 	{
 		SWITCH(p.type())
 		{
-		:Identifier: type_parse_relative_symbol(p);
-		:Punctuation:
-			SWITCH(p.stype().Punctuation)
-			{
-			:doubleColon: type_parse_root_symbol(p);
-			:bracketOpen: type_parse_relative_symbol(p);
-			}
+		:identifier: type_parse_relative_symbol(p);
+		:doubleColon: type_parse_root_symbol(p);
+		:bracketOpen: type_parse_relative_symbol(p);
 		}
 
-		IF(p.consume_s(:PrefixOrPostfixOp(:exclamationMark)))
+		IF(p.consume(:exclamationMark))
 			emit_typecode(:MakeNoDecayType);
 	}
 
@@ -476,23 +440,23 @@ INCLUDE "type-processor.rl"
 	type_parse_root_symbol(
 		p: parser::Parser &) VOID
 	{
-		p.expect_s(:Punctuation(:doubleColon));
+		p.expect(:doubleColon);
 
-		IF(p.match_s(0, :Punctuation(:bracketOpen)))
+		IF(p.match(0, :bracketOpen))
 			type_parse_templates(p);
 
-		name ::= p.expect_p(:Identifier).Identifier;
+		name ::= p.expect(:identifier).Identifier;
 
 		scope_at ::= p.progress();
-		IF(p.consume_s(:Punctuation(:doubleColon)))
+		IF(p.consume(:doubleColon))
 		{
 			// we want the child as a scope.
-			emit_typecode(:LookRootScope(name));
+			emit_typecode(:LookRootScope(name.Global));
 			type_parse_symbol_child(p);
 		} ELSE
 		{
 			// we want the child as a type.
-			emit_typecode(:LookRootType(name));
+			emit_typecode(:LookRootType(name.Global));
 		}
 	}
 
@@ -500,21 +464,21 @@ INCLUDE "type-processor.rl"
 	type_parse_relative_symbol(
 		p: parser::Parser &) VOID
 	{
-		IF(p.match_s(0, :Punctuation(:bracketOpen)))
+		IF(p.match(0, :bracketOpen))
 			type_parse_templates(p);
 
-		name ::= p.expect_p(:Identifier).Identifier;
+		name ::= p.expect(:identifier).Identifier;
 
 		scope_at ::= p.progress();
-		IF(p.consume_s(:Punctuation(:doubleColon)))
+		IF(p.consume(:doubleColon))
 		{
 			// we want the child as a scope.
-			emit_typecode(:LookRelativeScope(name));
+			emit_typecode(:LookRelativeScope(name.Global));
 			type_parse_symbol_child(p);
 		} ELSE
 		{
 			// we want the child as a type.
-			emit_typecode(:LookRelativeType(name));
+			emit_typecode(:LookRelativeType(name.Global));
 		}
 	}
 
@@ -523,29 +487,29 @@ INCLUDE "type-processor.rl"
 	type_parse_symbol_child(
 		p: parser::Parser &) VOID
 	{
-		IF(p.match_s(0, :Punctuation(:bracketOpen)))
+		IF(p.match(0, :bracketOpen))
 			type_parse_templates(p);
 
 		name_at ::= p.progress();
-		name ::= p.expect_p(:Identifier).Identifier;
+		name ::= p.expect(:identifier).Identifier;
 
 		scope_at ::= p.progress();
-		WHILE(p.consume_s(:Punctuation(:doubleColon)))
+		WHILE(p.consume(:doubleColon))
 		{
 			// we want the child as a scope.
-			emit_typecode(:LookChildScope(name));
+			emit_typecode(:LookChildScope(name.Global));
 
 			// parse next child.
-			IF(p.match_s(0, :Punctuation(:bracketOpen)))
+			IF(p.match(0, :bracketOpen))
 			{
 				type_parse_templates(p);
 			}
 			name_at := p.progress();
-			name := p.expect_p(:Identifier).Identifier;
+			name := p.expect(:identifier).Identifier;
 		}
 
 		// we want the child as a type.
-		emit_typecode(:LookChildType(name));
+		emit_typecode(:LookChildType(name.Global));
 	}
 
 	token_span(start: U4, p: parser::Parser &) parser::TokenSpan --
@@ -566,9 +530,9 @@ INCLUDE "type-processor.rl"
 
 	type_parse_templates(p: parser::Parser &) VOID
 	{
-		p.expect_s(:Punctuation(:bracketOpen));
+		p.expect(:bracketOpen);
 
-		IF(p.consume_s(:Punctuation(:bracketClose)))
+		IF(p.consume(:bracketClose))
 			RETURN;
 
 		pack_count ::= 0;
@@ -577,7 +541,7 @@ INCLUDE "type-processor.rl"
 			pack_size ::= 0;
 			DO()
 			{
-				IF(p.consume_s(:Punctuation(:hash)))
+				IF(p.consume(:hash))
 				{
 					parse_expression(p);
 				} ELSE
@@ -586,13 +550,13 @@ INCLUDE "type-processor.rl"
 				}
 				emit_typecode(:PushAsTemplate);
 				++pack_size;
-			} WHILE(p.consume_s(:Punctuation(:comma)))
+			} WHILE(p.consume(:comma))
 			emit_typecode(:PushTemplatePack(pack_size));
 			++pack_count;
-		} WHILE(p.consume_s(:Punctuation(:semicolon)))
+		} WHILE(p.consume(:semicolon))
 
 		emit_typecode(:AddTemplatePacks(pack_count));
-		p.expect_s(:Punctuation(:bracketClose));
+		p.expect(:bracketClose);
 	}
 
 	SpanParser -> parser::Parser {
@@ -627,8 +591,8 @@ INCLUDE "type-processor.rl"
 	}
 
 	prefetch_tokens(s: parser::TokenSpan #&) VOID -- {
-		addr: UM := > &FileTokens[][s.File].Hots[s.Start];
-		PREFETCH_READ <VOID*>(addr + SIZEOF(tok::TokenHot) * (s.End - s.Start) -1);
+		addr: UM := > &FileTokens[][s.File].Types[s.Start];
+		PREFETCH_READ <VOID*>(addr + SIZEOF(tok::Type) * (s.End - s.Start) -1);
 		PREFETCH_READ <VOID*>(addr);
 	}
 

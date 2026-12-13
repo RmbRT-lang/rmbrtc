@@ -418,7 +418,9 @@ INCLUDE "specials.rl"
 					IF(eat2("´"))
 					{
 						forward_tick_string(out);
-						out->Payloads[][##*out].{ :String(Start, Read - Start) };
+						ext ::= out->ExtPayloadCount++;
+						out->Payloads[][##*out] := :ExtPayload(ext);
+						out->ExtPayloads[][ext] := :String(Start, Read - Start);
 					}
 					ELSE
 					{
