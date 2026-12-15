@@ -551,8 +551,6 @@ INCLUDE "../../parser/ids.rl"
 			entry->set_nonvalue(:Union(out.(1)), name, at, p);
 		}
 		:type: {
-			p.next();
-
 			at ::= p.progress(); p.next();
 			name ::= p.expect(:identifier).Identifier.Global;
 
@@ -563,7 +561,7 @@ INCLUDE "../../parser/ids.rl"
 			entry->set_nonvalue(:Typedef(out.(1)), name, at, p);
 		}
 		} CATCH(err: CHAR #*) {
-			p.fail("expected namespace entry: ", std::str::c(err[]));
+			p.fail("expected namespace entry:\n", std::str::c(err[]));
 		}
 
 		Ns := old_ns;
@@ -601,17 +599,10 @@ INCLUDE "../../parser/ids.rl"
 		= >( MASK(match) & (U1 t - U1 tok::Type::abstract +1) );
 	}
 
-	extract_abstractness(p: parser::Parser &) parser::Abstractness {
+	extract_abstractness(p: parser::Parser &) parser::Abstractness -- {
 		t ::= p.type();
-		mask ::= tok::Type::FLAGS(:abstract, :final, :virtual, :override);
-		match ::= (U4 t < 64) & mask >> U1 t;
-
-		p.next_if(match);
-
-		// map from token type to parser::Abstractness.
 		p.next();
-
-		= >(  MASK(match) & (U1 t - U1 tok::Type::abstract +1)  );
+		= >(  (U1 t - U1 tok::Type::abstract +1)  );
 	}
 
 	parser_from_span(span: parser::TokenSpan#&) parser::Parser --
@@ -1383,11 +1374,12 @@ INCLUDE "../../parser/ids.rl"
 
 			mask ::= tok::Type::FLAGS(:bare, :null);
 			kw ::= p.type();
-			IF((U4 kw < 64) && mask & 1 << U1 kw)
+			IF(p.consume(:bare))
 			{
-				p.next();
-				// (.REF A): = index of the bit in the sequence.
-				special := > POPCNT (mask & (1 << U1 kw -1));
+				special := :Bare;
+			} ELSE IF(p.consume(:null))
+			{
+				special := :Null;
 			} ELSE IF(p.consume(:tripleDot))
 			{
 				special := :Structure;
@@ -1577,9 +1569,11 @@ INCLUDE "../../parser/ids.rl"
 
 			IF(op ::= parser::postfixOps[t]; op.valid())
 			{
+				p.next();
 				preparse_postfix_operator(p, at, &ops->Postfix, op, template, attr);
 			} ELSE IF(op ::= parser::binaryOps[t]; op.valid())
 			{
+				p.next();
 				preparse_binary_operator(p, at, &ops->Binary, op, template, attr);
 			} ELSE IF(t ::= p.match(0, :doubleQuestionMark)) {
 				p.fail("cannot overload conditional operator");

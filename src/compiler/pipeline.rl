@@ -173,7 +173,8 @@
 	{
 		__rl::set_thread_affinity(thread_mask);
 		IF(init) init(this->Constant.State, ctx);
-		this->worker_thread();
+		TRY this->worker_thread();
+		CATCH(err: CHAR#*) term::error(NULL, Job::name(), " THREAD DIED:\n", std::str::c(err[]));
 	}
 
 	launch_worker(thread_mask: U8) VOID^ -- := launch_worker_x(thread_mask, NULL, NULL);

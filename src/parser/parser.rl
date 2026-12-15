@@ -19,6 +19,7 @@ INCLUDE "../tokeniser/tokeniser.rl"
 			Type := tokens.Types![],
 			Payloads := tokens.Payloads![],
 			Positions := tokens.Positions![],
+			ExtPayloads := tokens.ExtPayloads![FOR tokens.ExtPayloadCount],
 			File := file,
 			Ctx := NULL;
 

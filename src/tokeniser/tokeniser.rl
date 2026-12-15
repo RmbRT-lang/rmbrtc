@@ -390,7 +390,7 @@ INCLUDE "specials.rl"
 					ext ::= out->ExtPayloadCount++;
 					out->Types[][i] := >(
 						U1 case +
-						U1 tok::StringType::StringQuote -
+						U1 tok::Type::string_quote -
 						U1 FirstCase::string_quote);
 					out->Payloads[][i] := :ExtPayload(out->ExtPayloadCount);
 					out->ExtPayloads[][ext] := :String(Start, Read-Start);
@@ -635,77 +635,37 @@ INCLUDE "specials.rl"
 			error();
 		}
 
-		keyword(out: FileTokenView \, first: CHAR) VOID --
+		keyword(out: FileTokenView \, CHAR) VOID --
 		{
-			uppercase ::= TRUE;
-
 			idfollow_mask: U8# := FollowCase::FLAGS(:idfollow) * 0x0101010101010101;
 			kwcase_mask: U8# := FollowCase::FLAGS(:keywordcase) * 0x0101010101010101;
 
 			nonKWCase ::= FALSE;
+			c8: U8 (NOINIT);
+			cl8: U8 (NOINIT);
+			Read--;
 
-			w0: U8 (NOINIT); w1: U8 (NOINIT);
-			(w0, w1) := look8_2();
-
-			c8_2 ::= look8_class_2();
-
-			len ::= 0;
-
-			w ::= c8_2.(0);
-			cl8 ::= w & idfollow_mask;
-
+			DO()
 			{
-
-				full ::= (cl8 == idfollow_mask);
-				len += full;
-				nonKWCase |= MASK(full) & (kwcase_mask &~ w);
-
-				w := full ?? c8_2.(1) : w;
-				cl8 := w & idfollow_mask;
-			}
-
-			{
-				full ::= (cl8 == idfollow_mask);
-				nonKWCase |= MASK(full) & (kwcase_mask &~ w);
-				len += full;
-			}
-
-			Read += 8 * len;
-
-			t: tok::Type (NOINIT);
-			IF[too_long](len == 2)
-			{
-				{
-					w := look8_class();
-					cl8 := w & idfollow_mask;
-				}
-				IF!(cl8) BREAK [too_long];
-
-				WHILE(cl8 == idfollow_mask)
-				{
-					Read += 8;
-					w := look8_class();
-					cl8 := w & idfollow_mask;
-				}
-
-				// [keyword().KW]: partial_mask is all 1-bits until before the first idfollow_mask bit that was not met by cl8. To make this mask valid for keywordcase as well, the idfollow_mask bit must come BEFORE the keywordcase bit, so that both bits have the same value.
-				partial_mask ::= FIRST1BIT(idfollow_mask &~ cl8) - 1;
-				nonKWCase |= (kwcase_mask &~ w) & partial_mask;
-				Read += POPCNT ( cl8 & partial_mask );
-
-				out->Types[##*out] := :identifier;
-				RETURN;
-			}
+				c8 := look8_class();
+				cl8 := c8 & idfollow_mask;
+			} FOR(cl8 == idfollow_mask; (Read += 8, nonKWCase |= kwcase_mask &~ c8))
 
 			// [keyword().KW]: partial_mask is all 1-bits until before the first idfollow_mask bit that was not met by cl8. To make this mask valid for keywordcase as well, the idfollow_mask bit must come BEFORE the keywordcase bit, so that both bits have the same value.
-			partial_mask ::= FIRST1BIT(idfollow_mask &~ w) - 1;
-			nonKWCase |= (kwcase_mask &~ w) & partial_mask;
+			partial_mask: U8 := FIRST1BIT(idfollow_mask &~ cl8) - 1;
+			nonKWCase |= (kwcase_mask &~ c8) & partial_mask;
 			Read += POPCNT ( cl8 & partial_mask );
 
-			IF!(nonKWCase)
-				out->Types[##*out] := tok::lookup_keyword(w0, w1, len>0, partial_mask);
-			ELSE
+			IF((Read-Start > 16) | nonKWCase)
 				out->Types[##*out] := :identifier;
+			ELSE
+			{
+				last_word_mask ::= U8 (partial_mask >> U1 FollowCase::keywordcase) & 0x0101010101010101;
+
+				p ::= <U8 #*>(&Contents[Start]);
+				t ::= tok::lookup_keyword(p[0], p[1], Read-Start >= 8, last_word_mask);
+				out->Types[##*out] := t;
+			}
 		}
 
 		identifier(out: FileTokenView \) VOID --

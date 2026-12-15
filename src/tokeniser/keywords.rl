@@ -32,7 +32,6 @@
 			// Convert to starting indices.
 			count ::= IT;
 			start ::= accum;
-			IT := start;
 			accum += count;
 
 			// Register keyword range.
@@ -51,7 +50,7 @@
 			ASSERT(len <= SIZEOF(KeywordStorage));
 
 			idx ::= letter_keywords_total[first]++;
-			storage ::= &keyword_storage[idx];
+			storage ::= &keyword_lut[first][idx];
 			storage->(0) := :Words(0);
 			storage->(1) := <tok::Type>(e);
 
@@ -63,7 +62,7 @@
 		}
 	}
 
-	lookup_keyword(word0: U8, word1: U8, len2: BOOL, last_word_mask: U8) tok::Type -- {
+	lookup_keyword(word0: U8, word1: U8, len_ge_8: BOOL, last_word_mask: U8) tok::Type -- {
 		// TODO PERFORMANCE: beide worte reingeben, und die partial maske.
 		// TODO PERFORMANCE: keyword_lut aufspalten? hash? Man könnte basierend auf anfangsbuchstabe und länge das machen.
 		// TODO PERFORMANCE: copy loop rausschmeißen.
@@ -72,8 +71,8 @@
 		last_word_mask := (last_word_mask & 0x0101010101010101) * 255;
 		mask0: U8 := last_word_mask;
 		mask1: U8 := last_word_mask;
-		mask0 |= MASK(len2);
-		mask1 &= MASK(len2);
+		mask0 |= MASK(len_ge_8);
+		mask1 &= MASK(len_ge_8);
 
 		a: U8 := word0 & mask0;
 		b: U8 := word1 & mask1;
