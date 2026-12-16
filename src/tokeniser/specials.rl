@@ -60,20 +60,21 @@
 		(".*", :dotAsterisk),
 		(".", :dot),
 
-		(",", :comma),
-		
-		(";", :semicolon),
 		
 		("==", :doubleEqual),
 		//("=>", :equalGreater),
 		("=", :equal),
 
+		// single-char groups, receiving acceleration.
+		(",", :comma),
+		(";", :semicolon),
 		("[", :bracketOpen),
 		("]", :bracketClose),
 		("{", :braceOpen),
 		("}", :braceClose),
 		("(", :parentheseOpen),
 		(")", :parentheseClose),
+		("$", :dollar),
 
 		("<<<=", :tripleLessEqual),
 		("<<<", :tripleLess),
@@ -91,18 +92,19 @@
 		(">=", :greaterEqual),
 		(">", :greater),
 
-		("$", :dollar),
 		("##", :doubleHash),
 		("#", :hash)
 	);
 
 	specials_storage: {U4, U4, tok::Type}[##specials_list] (NOINIT);
 	specials_lut:     {U4, U4, tok::Type}#[#][128]         (NOINIT);
+	single_char_specials: tok::Type[128] (NOINIT);
 
 	init_specials_lut() VOID
 	{
 		ASSERT(##specials_storage == ##specials_list);
 		specials_lut := (NULL);
+		single_char_specials := :EOF;
 
 		start: U1 := 0;
 		startc: UCHAR := specials_list[0].(0)[0];
@@ -126,5 +128,9 @@
 			}
 		}
 		specials_lut[startc] := specials_storage[FROM start];
+
+		FOR(specials_lut)
+			IF(##IT == 1)
+				single_char_specials[IOTA] := IT[0].(2);
 	}
 }

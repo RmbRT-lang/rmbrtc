@@ -396,10 +396,15 @@ INCLUDE "specials.rl"
 					out->ExtPayloads[][ext] := :String(Start, Read-Start);
 				}
 				//:special:
-				'+','-','*','\\','%','!','^','~','&','|','?',':','@','.',',',';','=',
-				'[','{',')','}',']',
-				'<','>','$','#':
+				'+','-','*','\\','%','!','^','~','&','|','?',':','@','.','=',
+				'<','>','#':
 				{ special(out, next); }
+				// definitely single-letter special tokens:
+				'$',',',';','[','{',')','}',']':
+				{
+					i ::= ##*out;
+					out->Types[][i] := tok::single_char_specials[U1 next];
+				}
 				//:uppercase:
 				'A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z':
 				{ keyword(out, next); }
@@ -432,7 +437,7 @@ INCLUDE "specials.rl"
 				0:
 					{ = FALSE; }
 				}
-				IF#(<Cfg>(:track_time))
+				IF#(<Cfg>(Cfg::track_time))
 				{
 					now ::= CPU_COUNTER;
 					Timings.add(case, now - _start_time);
@@ -595,8 +600,7 @@ INCLUDE "specials.rl"
 				WHILE(look_ahead(i++) != '\n') { ; }
 				Read += i;
 				= FALSE;
-			} ELSE
-				special(out, '/');
+			} ELSE out->Types[##*out] := :forwardSlash;
 			= TRUE;
 		}
 		on_parenthese_open(out: FileTokenView \) BOOL --
@@ -616,8 +620,7 @@ INCLUDE "specials.rl"
 				IF(past_eof()) error();
 
 				= FALSE;
-			} ELSE
-				special(out, '(');
+			} ELSE out->Types[##*out] := :parentheseOpen;
 			= TRUE;
 		}
 
@@ -682,6 +685,7 @@ INCLUDE "specials.rl"
 			} FOR(cl8 == follow_mask; Read += 8)
 			Read += POPCNT ( cl8 & (FIRST1BIT(follow_mask &~ cl8) - 1) );
 			out->Types[][##*out] := :identifier;
+			out->ExtPayloadCount++;
 		}
 
 		// For non-decimal numbers.
@@ -813,31 +817,31 @@ INCLUDE "specials.rl"
 			chars # ::= Contents[][FROM read];
 
 			STATIC digits: U8#[?](
-				<U8>(1),
-				<U8>(10),
-				<U8>(100),
-				<U8>(1000),
-				<U8>(10000),
-				<U8>(100000),
-				<U8>(1000000),
-				<U8>(10000000),
-				<U8>(100000000),
-				<U8>(1000000000),
-				<U8>(10000000000),
-				<U8>(100000000000),
-				<U8>(1000000000000),
-				<U8>(10000000000000),
-				<U8>(100000000000000),
-				<U8>(1000000000000000),
-				<U8>(10000000000000000),
-				<U8>(100000000000000000),
-				<U8>(1000000000000000000),
-				<U8>(10000000000000000000)
+				U8 1,
+				U8 10,
+				U8 100,
+				U8 1000,
+				U8 10000,
+				U8 100000,
+				U8 1000000,
+				U8 10000000,
+				U8 100000000,
+				U8 1000000000,
+				U8 10000000000,
+				U8 100000000000,
+				U8 1000000000000,
+				U8 10000000000000,
+				U8 100000000000000,
+				U8 1000000000000000,
+				U8 10000000000000000,
+				U8 100000000000000000,
+				U8 1000000000000000000,
+				U8 10000000000000000000
 			);
 
 			i ::= 0;
 			last := (-'0') + chars[0];
-			WHILE(<U1>(last) < 10)
+			WHILE(U1 last < 10)
 			{
 				number := next_number + last;
 				next_number := number * 10;
@@ -845,14 +849,14 @@ INCLUDE "specials.rl"
 			}
 
 			forbidden_follow: U4# :=
-				<U4>(1) << <U1>(FirstCase::identifier) |
-				<U4>(1) << <U1>(FirstCase::uppercase);
+				U4 1 << U1 FirstCase::identifier |
+				U4 1 << U1 FirstCase::uppercase;
 
 
 			IF(i >= 20)
-				IF(i > 20 || *chars > '1' || number < <U8>(10000000000000000000))
+				IF(i > 20 || *chars > '1' || number < U8 10000000000000000000)
 					term::error(at(), "overflowed integer constant");
-			IF(<U4>(1) << <U1>(token_lut![<U1>(last+'0')]) & forbidden_follow)
+			IF(U4 1 << U1 token_lut![U1 (last+'0')] & forbidden_follow)
 				term::error(at(), "invalid follow-up character after number");
 
 			Read += i;
