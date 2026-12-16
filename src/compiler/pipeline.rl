@@ -10,7 +10,8 @@
 
 		HookCtx: VOID *;
 		PostJobHook: ((VOID *, Job::Output+ &) VOID) *;
-		IdleHook: ((VOID*) VOID) *;
+		IdleHook: ((VOID*, [Job!]Pipeline \) VOID) *;
+		IdleHook2: ((VOID*, [Job!]Pipeline \) VOID) *;
 		QuitHook: ((VOID*) VOID) *;
 	}
 
@@ -59,7 +60,7 @@
 	{&&} (BARE) { DIE; }
 
 	{inputs: Job::Input+[#], outputs: Job::Output+[#], state: Job *}:
-		Constant (state, inputs, outputs, NULL, NULL, NULL, NULL)
+		Constant (state, inputs, outputs, NULL, NULL, NULL, NULL, NULL)
 	{
 		ASSERT(##Constant.Inputs == ##Constant.Outputs);
 	}
@@ -94,6 +95,8 @@
 			IF(issued == processed)
 			{
 				IF(quit) BREAK; // only ever heed the quit request after we finished all work.
+
+				IF(Constant.IdleHook2) Constant.IdleHook2(Constant.HookCtx, &THIS);
 
 				PAUSE;
 				CONTINUE;
@@ -145,7 +148,7 @@
 				start_processing := start_waiting;
 			}
 
-			IF(Constant.IdleHook) Constant.IdleHook(Constant.HookCtx);
+			IF(Constant.IdleHook) Constant.IdleHook(Constant.HookCtx, &THIS);
 		}
 
 		IF(Constant.QuitHook) Constant.QuitHook(Constant.HookCtx);
@@ -279,7 +282,7 @@
 				Constant.PostJobHook(Constant.HookCtx, Constant.Outputs[i % ##Constant.Outputs]);
 
 		IF(Constant.IdleHook)
-			Constant.IdleHook(Constant.HookCtx);
+			Constant.IdleHook(Constant.HookCtx, &THIS);
 	}
 
 	[Args...]issue_flush(w: WHERE, input: Args!&&...) VOID --
@@ -323,6 +326,11 @@
 
 	sync() VOID -- { // AS MASTER
 		MasterLocal.SeenProcessed := Slave.Processed(:<);
+	}
+
+	sync_full() VOID -- { // AS SLAVE, TO BECOME MASTER
+		MasterLocal.Flushed := MasterLocal.Issued := Master.Issued(:?);
+		MasterLocal.Consumed := MasterLocal.SeenProcessed := Slave.Processed(:?);
 	}
 
 	get_some(at: WHERE) Job::Output+[#]

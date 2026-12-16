@@ -28,6 +28,11 @@ INCLUDE "../../tokeniser/minitokeniser.rl"
 		FOR(Tokenisers) IT.Constant.PostJobHook := on_file_tokenised;
 		FOR(Tokenisers) IT.Constant.QuitHook    := on_tokeniser_quit;
 		FOR(Tokenisers) IT.Constant.HookCtx     := &THIS;
+		IF!(Build->SINGLE_THREADED)
+		{
+			FOR(Tokenisers) IT.Constant.IdleHook  := on_tokeniser_idle;
+			FOR(Tokenisers) IT.Constant.IdleHook2 := on_tokeniser_idle;
+		}
 		IdDedupler.Constant.PostJobHook      := on_file_iddeduped;
 		IdDedupler.Constant.HookCtx          := &THIS;
 		IdDedupler.Constant.QuitHook         := on_iddedup_quit;
@@ -309,7 +314,7 @@ INCLUDE "../../tokeniser/minitokeniser.rl"
 			this ::= <THIS *>(ctx);
 			FOR(this->Tokenisers) IT.quit();
 		}
-		STATIC on_loader_idle(ctx: VOID*) VOID
+		STATIC on_loader_idle(ctx: VOID*, [SrcLoader]Pipeline\) VOID
 		{
 			this ::= <THIS *>(ctx);
 
@@ -364,9 +369,34 @@ INCLUDE "../../tokeniser/minitokeniser.rl"
 			IF!(##file_body) RETURN;
 
 			// Issue the rest of the file to a tokeniser thread.
-			Tokenisers[TokPipeNext++ % ##Tokenisers].issue_flush(HERE, contents, after_last_token, f, FALSE);
+			IF(Build->SINGLE_THREADED)
+				Tokenisers[TokPipeNext++ % ##Tokenisers].issue_flush(HERE, contents, after_last_token, f, FALSE);
+			ELSE
+			{
+				/// using work-stealing queue.
+				queue_end ::= TokeniserQueueEnd(:?);
+				queue_next ::= (queue_end +1) % ##TokeniserQueue;
+
+				FOR(i ::= 0; queue_next == TokeniserQueueStart(:<); i++)
+				{
+					PAUSE;
+					IF!(i < 100000)
+					{
+						term::error(HERE,
+							"i=", std::io::format::dec(i),
+							"\nstart=", std::io::format::dec(queue_next),
+							"\nend=", std::io::format::dec(queue_end));
+					}
+				}
+				TokeniserQueue[queue_end].{ contents, after_last_token, f, FALSE };
+				TokeniserQueueEnd := :>(queue_next);
+			}
 		}
 
+	STATIC TokeniserQueue: CodeTokeniser::Input[64] (NOINIT);
+		STATIC TokeniserQueueStart: @(CACHELINE) U4. := 0;
+		STATIC TokeniserQueueEnd: @(CACHELINE) U4. := 0;
+		STATIC TokerMutex: @(CACHELINE) BOOL. := FALSE;
 	STATIC Tokenisers: @(CACHELINE)  [CodeTokeniser; #32]PipelineSetup[3];
 		STATIC on_file_tokenised(ctx: VOID*, result: CodeTokeniser::Output &) VOID
 			{ <THIS *>(ctx)->pass_along_toker_to_dedupler(result); }
@@ -376,6 +406,24 @@ INCLUDE "../../tokeniser/minitokeniser.rl"
 		on_tokeniser_quit_impl() VOID --
 		{
 			IF!( TokersAlive += :?(-1) ) IdDedupler.quit();
+		}
+		STATIC on_tokeniser_idle(ctx: VOID*, toker: [CodeTokeniser]Pipeline \) VOID
+		{
+			this ::= <THIS *>(ctx);
+
+
+			start ::= TokeniserQueueStart(:?);
+			end ::= TokeniserQueueEnd(:?);
+			IF(start == end) RETURN;
+
+			next ::= (start + 1) % ##TokeniserQueue;
+
+			toker->sync_full(); // become master
+			*toker->next_input(HERE) := TokeniserQueue[start];
+			IF(TokeniserQueueStart.compare_exchange_weak(start, next, :<>, :<))
+			{
+				toker->issue_flush_prepared();
+			}
 		}
 
 	IdDedupler: @(CACHELINE) [compiler::IdDeDupler; #32]PipelineSetup;

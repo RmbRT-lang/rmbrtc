@@ -8,7 +8,7 @@ INCLUDE 'std/hash'
 
 	Input
 	{
-		Contents:    CHAR#[#];
+		Contents:    @(CACHELINE) CHAR#[#];
 		StartOffset: U4;
 		File:        src::File;
 		IsDummy:     BOOL;
